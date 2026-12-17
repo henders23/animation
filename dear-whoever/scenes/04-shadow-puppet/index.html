@@ -1,0 +1,498 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>04 shadow puppet</title>
+<style>
+@font-face{font-family:'Cormorant G';src:url(fonts/CormorantGaramond.ttf);font-weight:300 700;font-display:block}
+html,body{margin:0;background:#120805;overflow:hidden}canvas{display:block}
+</style>
+<canvas id="c" width="1920" height="1080"></canvas>
+<script type="module">
+import { clamp, lerp, seg, ss, eio, eo, ei, mulberry, hash, vnoise, monotone, TAU } from '/core/lib.js';
+
+const W = 1920, H = 1080, FPS = 24;
+window.DUR = 228 / 24;
+const DUR = window.DUR;
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+const GUIDE = /guide=1/.test(location.search);
+const D2R = Math.PI / 180;
+
+// ───────────────────────── dyes (transmission colours) ─────────────────────────
+const INK = '#2a1610';
+const DYE = {
+  jade: [58, 158, 112], jadeD: [36, 120, 92], indigo: [52, 78, 168], indigoD: [38, 52, 128],
+  gold: [240, 176, 52], ochre: [214, 150, 70], violet: [136, 66, 150], hide: [228, 196, 146],
+  glass: [150, 216, 190], glassD: [104, 180, 152], cream: [246, 230, 184], red: [208, 22, 28], cork: [196, 142, 84],
+};
+const rgb = (c, k = 1) => `rgb(${c.map(v => Math.round(clamp(v * k, 0, 255))).join(',')})`;
+
+function mk(w, h) { const c = document.createElement('canvas'); c.width = Math.ceil(w); c.height = Math.ceil(h); return c; }
+
+// hide mottling tile (drawn source-atop into every piece)
+const hideTile = (() => {
+  const c = mk(256, 256), g = c.getContext('2d'), r = mulberry(77);
+  for (let i = 0; i < 260; i++) {
+    const x = r() * 256, y = r() * 256, rad = 6 + r() * 26, dark = r() < .7;
+    for (const [dx, dy] of [[0, 0], [256, 0], [-256, 0], [0, 256], [0, -256]]) {
+      const gr = g.createRadialGradient(x + dx, y + dy, 0, x + dx, y + dy, rad);
+      gr.addColorStop(0, dark ? `rgba(70,30,10,${.05 + r() * .09})` : `rgba(255,240,200,${.04 + r() * .07})`); gr.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = gr; g.fillRect(x + dx - rad, y + dy - rad, rad * 2, rad * 2);
+    }
+  }
+  g.lineWidth = .7;
+  for (let i = 0; i < 240; i++) { const x = r() * 256, y = r() * 256, a = r() * TAU, l = 4 + r() * 14; g.strokeStyle = `rgba(60,25,10,${.05 + r() * .1})`; g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke(); }
+  return c;
+})();
+
+// A carved piece: draw(g) in local coordinates, origin at (ox,oy), res = pixels per local unit
+function piece(w, h, ox, oy, res, draw) {
+  const c = mk(w * res, h * res), g = c.getContext('2d');
+  g.setTransform(res, 0, 0, res, ox * res, oy * res); g.lineJoin = 'round'; g.lineCap = 'round';
+  draw(g);
+  g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-atop'; g.fillStyle = g.createPattern(hideTile, 'repeat'); g.fillRect(0, 0, c.width, c.height); g.restore();
+  return { c, ox, oy, res };
+}
+// fill a dyed region with a carved dark outline
+function dye(g, path, col, lw = 2.2) { path(g); g.fillStyle = rgb(col); g.fill(); g.strokeStyle = INK; g.lineWidth = lw; g.stroke(); }
+// cut a hole (with dark rim)
+function cut(g, path, rim = 1.6) {
+  g.save();
+  if (rim) { g.globalCompositeOperation = 'source-atop'; g.strokeStyle = INK; g.lineWidth = rim * 2; path(g); g.stroke(); }
+  g.globalCompositeOperation = 'destination-out'; g.fillStyle = '#000'; path(g); g.fill(); g.restore();
+}
+const crescent = (x, y, r, a, th = .42) => g => { // crescent opening toward angle a
+  g.beginPath(); g.arc(x, y, r, a - 1.25, a + 1.25); const ix = x - Math.cos(a) * r * th, iy = y - Math.sin(a) * r * th;
+  g.arc(ix, iy, r * .86, a + 1.0, a - 1.0, true); g.closePath();
+};
+const slit = (x0, y0, x1, y1, w) => g => { // tapered slit
+  const dx = x1 - x0, dy = y1 - y0, l = Math.hypot(dx, dy), nx = -dy / l * w / 2, ny = dx / l * w / 2, mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
+  g.beginPath(); g.moveTo(x0, y0); g.quadraticCurveTo(mx + nx, my + ny, x1, y1); g.quadraticCurveTo(mx - nx, my - ny, x0, y0); g.closePath();
+};
+const circ = (x, y, r) => g => { g.beginPath(); g.arc(x, y, r, 0, TAU); };
+function rivet(g, x, y, r = 4) { g.fillStyle = INK; g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill(); g.fillStyle = '#e8cfa0'; g.beginPath(); g.arc(x, y, r * .45, 0, TAU); g.fill(); }
+
+// ───────────────────────── the bottle (puppet) ─────────────────────────
+// local units: L = 1 → drawn with length Lpx
+function bottleOutline(g, L) {
+  const r = .03 * L, hw = .15 * L;
+  g.beginPath();
+  g.moveTo(-.5 * L + r, -hw);
+  g.lineTo(.08 * L, -hw);
+  g.bezierCurveTo(.15 * L, -hw, .15 * L, -.055 * L, .22 * L, -.055 * L);
+  g.lineTo(.41 * L, -.055 * L); g.lineTo(.41 * L, -.068 * L); g.lineTo(.44 * L, -.068 * L); g.lineTo(.44 * L, .068 * L); g.lineTo(.41 * L, .068 * L); g.lineTo(.41 * L, .055 * L);
+  g.lineTo(.22 * L, .055 * L);
+  g.bezierCurveTo(.15 * L, .055 * L, .15 * L, hw, .08 * L, hw);
+  g.lineTo(-.5 * L + r, hw); g.quadraticCurveTo(-.5 * L, hw, -.5 * L, hw - r);
+  g.lineTo(-.5 * L, -hw + r); g.quadraticCurveTo(-.5 * L, -hw, -.5 * L + r, -hw); g.closePath();
+}
+const BL = 300;        // sprite built at match-pose size
+const bottleSp = piece(BL + 40, .36 * BL + 40, BL / 2 + 20, .18 * BL + 20, 1.25, g => {
+  const L = BL;
+  // cork
+  dye(g, g => { g.beginPath(); g.roundRect(.435 * L, -.045 * L, .065 * L, .09 * L, 3); }, DYE.cork, 2.4);
+  // glass
+  dye(g, g => bottleOutline(g, L), DYE.glass, 3);
+  // lip ring, slightly deeper dye
+  dye(g, g => { g.beginPath(); g.rect(.41 * L, -.068 * L, .03 * L, .136 * L); }, DYE.glassD, 2.2);
+  // shoulder band line
+  g.strokeStyle = 'rgba(42,22,16,.55)'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(.22 * L, -.055 * L); g.lineTo(.22 * L, .055 * L); g.stroke();
+  // rolled note
+  dye(g, g => { g.beginPath(); g.roundRect(-.38 * L, -.075 * L, .40 * L, .15 * L, 5); }, DYE.cream, 2);
+  g.strokeStyle = 'rgba(42,22,16,.7)'; g.lineWidth = 1.4;
+  g.beginPath(); g.ellipse(.005 * L, 0, .012 * L, .062 * L, 0, 0, TAU); g.stroke();
+  g.beginPath(); g.moveTo(-.36 * L, -.03 * L); g.lineTo(-.23 * L, -.03 * L); g.moveTo(-.36 * L, .028 * L); g.lineTo(-.24 * L, .028 * L); g.moveTo(-.12 * L, -.03 * L); g.lineTo(-.03 * L, -.03 * L); g.moveTo(-.12 * L, .028 * L); g.lineTo(-.03 * L, .028 * L); g.stroke();
+  // red thread band + knot tails
+  dye(g, g => { g.beginPath(); g.roundRect(-.198 * L, -.086 * L, .036 * L, .172 * L, 2.5); }, DYE.red, 1.8);
+  g.strokeStyle = rgb(DYE.red, .92); g.lineWidth = 3.2;
+  g.beginPath(); g.moveTo(-.18 * L, .086 * L); g.quadraticCurveTo(-.2 * L, .115 * L, -.225 * L, .118 * L); g.moveTo(-.18 * L, .086 * L); g.quadraticCurveTo(-.165 * L, .112 * L, -.145 * L, .122 * L); g.stroke();
+  // carving: long highlight slit on the upper side, neck slit, crescents along the lower wall
+  cut(g, slit(-.44 * L, -.113 * L, .06 * L, -.113 * L, .03 * L));
+  cut(g, slit(.25 * L, -.028 * L, .39 * L, -.028 * L, .016 * L), 1.2);
+  for (let i = 0; i < 7; i++) if (i !== 3 && i !== 4) cut(g, crescent(-.44 * L + i * .075 * L, .112 * L, .017 * L, Math.PI / 2), 1.1);
+  cut(g, crescent(-.455 * L, 0, .03 * L, Math.PI), 1.2);
+  cut(g, circ(.115 * L, .0, .016 * L), 1.2); cut(g, circ(.16 * L, 0, .011 * L), 1.1);
+  rivet(g, 0, 0, 4.2);
+});
+const LW = 200;                // bottle length in world units (wide shot)
+const Z0 = 300 / LW;           // match-pose zoom
+const R0 = [960, 560];         // bottle rest position (world)
+
+// ───────────────────────── the sea-dragon (jointed) ─────────────────────────
+const DR = 1.5;                // sprite resolution for dragon pieces
+const NSEG = 17;
+const segH = i => lerp(118, 34, Math.pow(i / (NSEG - 1), 1.25));
+const segD = i => lerp(76, 44, i / (NSEG - 1));
+const flame = (g, bx, by, tipx, tipy, w, curl) => { // fat base, belly, hooked tip
+  const dx = tipx - bx, dy = tipy - by, l = Math.hypot(dx, dy), ux = dx / l, uy = dy / l, nx = -uy, ny = ux;
+  g.beginPath(); g.moveTo(bx - nx * w / 2, by - ny * w / 2);
+  g.bezierCurveTo(bx - nx * w * .7 + ux * l * .4, by - ny * w * .7 + uy * l * .4, tipx - ux * l * .25 + nx * curl * .2, tipy - uy * l * .25 + ny * curl * .2, tipx + nx * curl, tipy + ny * curl);
+  g.bezierCurveTo(tipx - ux * l * .3 + nx * w * .5, tipy - uy * l * .3 + ny * w * .5, bx + nx * w * .75 + ux * l * .3, by + ny * w * .75 + uy * l * .3, bx + nx * w / 2, by + ny * w / 2); g.closePath();
+};
+const segSp = [];
+for (let i = 0; i < NSEG; i++) {
+  const h = segH(i), d = segD(i), k = h / 118, big = i % 3 === 0;
+  const finH = (big ? 46 : 30) * Math.max(k, .5);
+  segSp.push(piece(d * 1.7 + 30, h + finH + 26, d * .85 + 15, h / 2 + finH + 12, DR, g => {
+    // dorsal fin (behind)
+    dye(g, g => flame(g, 0, -h * .42, -d * .55, -h / 2 - finH, d * .75, -8 * k), i % 2 ? DYE.violet : DYE.gold, 2);
+    cut(g, slit(-d * .08, -h * .5, -d * .36, -h / 2 - finH * .7, 5 * Math.max(k, .6)), 1.1);
+    // body plate
+    dye(g, g => { g.beginPath(); g.ellipse(0, 0, d * .8, h / 2, 0, 0, TAU); }, i % 4 === 2 ? DYE.jadeD : DYE.jade, 2.4);
+    // belly plate
+    g.save(); g.beginPath(); g.ellipse(0, 0, d * .8, h / 2, 0, 0, TAU); g.clip();
+    dye(g, g => { g.beginPath(); g.rect(-d, h * .2, d * 2, h); }, DYE.ochre, 2); g.restore();
+    if (i % 5 === 1) { g.save(); g.beginPath(); g.ellipse(0, 0, d * .8, h / 2, 0, 0, TAU); g.clip(); dye(g, g => { g.beginPath(); g.rect(-d * .14, -h, d * .28, h * 1.2); }, DYE.indigo, 1.8); g.restore(); }
+    // scale crescents
+    const r = Math.max(5.5, 10 * k);
+    if (h > 44) {
+      for (const [x, y] of [[-d * .42, -h * .2], [d * .0, -h * .26], [d * .42, -h * .2], [-d * .2, .0], [d * .22, .0]]) cut(g, crescent(x, y, r, 0), 1.2);
+      cut(g, slit(-d * .45, h * .34, -d * .05, h * .36, 5 * k), 1); cut(g, slit(d * .05, h * .36, d * .45, h * .34, 5 * k), 1);
+    } else {
+      cut(g, crescent(-d * .25, -h * .1, r, 0), 1.1); cut(g, crescent(d * .25, -h * .1, r, 0), 1.1);
+    }
+    rivet(g, -d * .6, 0, Math.max(2.6, 3.8 * k));
+  }));
+}
+// head: origin at neck rivet, facing +x, up = −y
+const headSp = piece(330, 300, 120, 170, DR, g => {
+  // antlers
+  g.strokeStyle = INK; g.lineWidth = 13; g.beginPath(); g.moveTo(34, -46); g.quadraticCurveTo(10, -92, -38, -112); g.moveTo(6, -86); g.quadraticCurveTo(14, -112, 2, -138); g.moveTo(-14, -102); g.quadraticCurveTo(-36, -128, -62, -132); g.stroke();
+  g.strokeStyle = rgb(DYE.gold); g.lineWidth = 8.5; g.stroke();
+  // mane tongues
+  const tongues = [[-18, -34, -92, -74, 30, 16], [-28, -8, -108, -22, 30, -14], [-26, 18, -96, 34, 28, 14], [-10, 36, -66, 76, 26, -12]];
+  tongues.forEach((q, i) => { dye(g, g => flame(g, q[0], q[1], q[2], q[3], q[4], q[5]), i % 2 ? DYE.gold : DYE.violet, 2); cut(g, slit(lerp(q[0], q[2], .2), lerp(q[1], q[3], .2), lerp(q[0], q[2], .72), lerp(q[1], q[3], .72), 7), 1.1); });
+  // skull
+  const skull = g => {
+    g.beginPath(); g.moveTo(-26, -40); g.quadraticCurveTo(18, -66, 62, -50); g.quadraticCurveTo(96, -46, 120, -32); g.quadraticCurveTo(142, -42, 158, -22);
+    g.quadraticCurveTo(166, -4, 150, 4);
+    for (let i = 0; i < 6; i++) { const x = 150 - i * 15; g.lineTo(x - 5, 15); g.lineTo(x - 15, 5); }   // teeth
+    g.quadraticCurveTo(36, 12, 14, 34); g.quadraticCurveTo(-10, 48, -30, 34); g.quadraticCurveTo(-42, 0, -26, -40); g.closePath();
+  };
+  dye(g, skull, DYE.indigo, 2.6);
+  g.save(); skull(g); g.clip(); dye(g, g => { g.beginPath(); g.moveTo(20, -70); g.quadraticCurveTo(70, -30, 170, -36); g.lineTo(170, -80); g.closePath(); }, DYE.jade, 2); g.restore();
+  // open-cut eye, nostril, cheek scroll, brow
+  cut(g, g => { g.beginPath(); g.moveTo(46, -22); g.quadraticCurveTo(68, -44, 94, -24); g.quadraticCurveTo(68, -10, 46, -22); g.closePath(); }, 1.6);
+  g.fillStyle = INK; g.beginPath(); g.arc(70, -25, 6.5, 0, TAU); g.fill();
+  cut(g, circ(146, -18, 4.5), 1.2);
+  cut(g, crescent(8, 2, 18, Math.PI * .1), 1.3); cut(g, crescent(-4, -8, 9, Math.PI * .1), 1.1);
+  cut(g, slit(34, -4, 110, -6, 6), 1.1);
+  cut(g, slit(100, -38, 136, -30, 5), 1);
+  rivet(g, -14, 0, 4.4); rivet(g, 22, 16, 3.4);
+});
+// lower jaw: origin at hinge
+const jawSp = piece(200, 110, 30, 30, DR, g => {
+  dye(g, g => flame(g, 18, 14, -30, 62, 30, 12), DYE.violet, 2);       // beard
+  const jaw = g => { g.beginPath(); g.moveTo(-10, -6); for (let i = 0; i < 5; i++) { const x = 30 + i * 17; g.lineTo(x, -4); g.lineTo(x + 8, -13); g.lineTo(x + 15, -3); } g.quadraticCurveTo(134, 2, 124, 12); g.quadraticCurveTo(64, 30, -8, 24); g.closePath(); };
+  dye(g, jaw, DYE.ochre, 2.4);
+  cut(g, slit(14, 10, 96, 8, 6), 1.1);
+  rivet(g, 0, 4, 3.2);
+});
+// fan fin: origin at root, fan opens toward +y (down / belly side)
+const finSp = (R, c1, c2) => piece(R * 2.4, R * 1.5, R * 1.2, 20, DR, g => {
+  const a0 = 20 * D2R, a1 = 150 * D2R, n = 5;
+  dye(g, g => { g.beginPath(); g.moveTo(0, 0); for (let i = 0; i <= n; i++) { const a = lerp(a0, a1, i / n), rr = R * (i % 2 ? .82 : 1) * (1 - .16 * Math.abs(i / n - .4)); if (i === 0) g.lineTo(Math.cos(a) * rr, Math.sin(a) * rr); else { const am = lerp(a0, a1, (i - .5) / n); g.quadraticCurveTo(Math.cos(am) * R * 1.02, Math.sin(am) * R * 1.02, Math.cos(a) * rr, Math.sin(a) * rr); } } g.closePath(); }, c1, 2.2);
+  dye(g, g => { g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, R * .34, a0, a1); g.closePath(); }, c2, 1.8);
+  for (let i = 0; i < n; i++) { const a = lerp(a0, a1, (i + .5) / n); cut(g, slit(Math.cos(a) * R * .4, Math.sin(a) * R * .4, Math.cos(a) * R * .86, Math.sin(a) * R * .86, R * .09), 1.1); }
+  rivet(g, 0, 0, 3.6);
+});
+const finA = finSp(104, DYE.violet, DYE.gold), finB = finSp(74, DYE.gold, DYE.violet);
+// tail fan: origin at root, points toward −x
+const tailSp = piece(230, 230, 200, 115, DR, g => {
+  [[-170, -84, 44, 18, DYE.violet], [-186, -8, 46, -14, DYE.gold], [-160, 78, 44, -18, DYE.violet]].forEach(q => { dye(g, g => flame(g, 0, 0, q[0], q[1], q[2], q[3]), q[4], 2.2); cut(g, slit(q[0] * .22, q[1] * .22, q[0] * .78, q[1] * .78, 9), 1.1); });
+  dye(g, circ(0, 0, 17), DYE.jade, 2.2); rivet(g, 0, 0, 3.6);
+});
+// breath: carved gold cloud-scroll, origin at the mouth, blowing toward +x
+const breathSp = [0.55, 0.8, 1].map((k, n) => piece(330, 250, 20, 125, DR, g => {
+  g.scale(k, k);
+  const blobs = [[52, 0, 34], [104, -34, 40], [112, 40, 36], [170, -64, 44], [184, 6, 50], [168, 72, 40], [246, -30, 46], [250, 46, 42]].slice(0, 4 + n * 2);
+  dye(g, g => { g.beginPath(); g.moveTo(0, 0); for (const [x, y, r] of blobs) { g.moveTo(x + r, y); g.arc(x, y, r, 0, TAU); } g.moveTo(0, -8); g.lineTo(60, -22); g.lineTo(60, 22); g.lineTo(0, 8); g.closePath(); }, DYE.gold, 0);
+  g.strokeStyle = INK; g.lineWidth = 2;
+  for (const [x, y, r] of blobs) {
+    cut(g, g => { g.beginPath(); g.arc(x, y, r * .62, .6, 5.2); g.arc(x + r * .1, y, r * .34, 5.0, 1.0, true); g.closePath(); }, 1.3);
+    cut(g, circ(x, y, r * .13), 1);
+  }
+  cut(g, slit(6, 0, 58, 0, 9), 1.1);
+}));
+
+// path of the head: enter top right, coil counter-clockwise round the bottle, leave left
+const CO = [960, 540], RX = 310, RY = 290;
+const pathPts = [[2620, 120], [2200, 150], [1800, 205], [1480, 250], [1250, 262]];
+const mark = {};
+const onCoil = a => [CO[0] + Math.cos(a * D2R) * RX, CO[1] + Math.sin(a * D2R) * RY];
+for (let a = -90; a >= -450; a -= 15) { if (a === -90) mark.top = pathPts.length; if (a === -330) mark.pause = pathPts.length; pathPts.push(onCoil(a)); }
+pathPts.push([660, 258], [420, 236], [60, 262], [-420, 200], [-1000, 232], [-1700, 200], [-2500, 220]);
+// Catmull-Rom → dense polyline with arc length
+const poly = [], polyS = [];
+{
+  const P = pathPts, n = P.length; mark.sAt = [];
+  let s = 0, prev = null;
+  for (let i = 0; i < n - 1; i++) {
+    const p0 = P[Math.max(0, i - 1)], p1 = P[i], p2 = P[i + 1], p3 = P[Math.min(n - 1, i + 2)];
+    mark.sAt[i] = s + (prev ? 0 : 0);
+    for (let k = 0; k < 16; k++) {
+      const u = k / 16, u2 = u * u, u3 = u2 * u;
+      const x = .5 * ((2 * p1[0]) + (-p0[0] + p2[0]) * u + (2 * p0[0] - 5 * p1[0] + 4 * p2[0] - p3[0]) * u2 + (-p0[0] + 3 * p1[0] - 3 * p2[0] + p3[0]) * u3);
+      const y = .5 * ((2 * p1[1]) + (-p0[1] + p2[1]) * u + (2 * p0[1] - 5 * p1[1] + 4 * p2[1] - p3[1]) * u2 + (-p0[1] + 3 * p1[1] - 3 * p2[1] + p3[1]) * u3);
+      if (prev) s += Math.hypot(x - prev[0], y - prev[1]);
+      if (k === 0) mark.sAt[i] = s;
+      poly.push([x, y]); polyS.push(s); prev = [x, y];
+    }
+  }
+}
+function onPath(s) {
+  s = clamp(s, 0, polyS[polyS.length - 1] - 1);
+  let lo = 0, hi = polyS.length - 1;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (polyS[m] <= s) lo = m; else hi = m; }
+  const u = (s - polyS[lo]) / Math.max(1e-6, polyS[hi] - polyS[lo]), a = poly[lo], b = poly[hi];
+  return [lerp(a[0], b[0], u), lerp(a[1], b[1], u), Math.atan2(b[1] - a[1], b[0] - a[0])];
+}
+const sTop = mark.sAt[mark.top], sPause = mark.sAt[mark.pause], sEnd = polyS[polyS.length - 1];
+const T_BREATH = 5.42;
+const headS = monotone([[0.5, sTop - 1250], [2.25, sTop], [4.7, sPause + 46], [5.2, sPause - 34], [T_BREATH, sPause + 30], [5.95, sPause + 34], [6.6, sPause + 330], [8.7, sPause + 3700], [9.5, sPause + 4300]]);
+
+// ───────────────────────── scenery ─────────────────────────
+function seaStrip(col, seed, hgt, wave) {
+  const w = 2100;
+  return piece(w, hgt + 70, 90, 70, 1.3, g => {
+    const r = mulberry(seed), per = wave;
+    const top = g => { g.beginPath(); g.moveTo(-90, hgt + 10); g.lineTo(-90, 0); for (let x = -90; x < w; x += per) { g.bezierCurveTo(x + per * .3, -44, x + per * .62, -52, x + per * .7, -22); g.bezierCurveTo(x + per * .74, -6, x + per * .56, -10, x + per * .6, -24); g.bezierCurveTo(x + per * .72, 8, x + per * .9, 8, x + per, 0); } g.lineTo(w, hgt + 10); g.closePath(); };
+    dye(g, top, col, 2.4);
+    for (let x = -90; x < w; x += per) { cut(g, slit(x + per * .08, -6, x + per * .5, -34, 9), 1.2); cut(g, slit(x + per * .1, 12, x + per * .88, 14, 8), 1.1); }
+    for (let row = 0; row < 4; row++) for (let x = -80 + (row % 2) * 22; x < w; x += 44) cut(g, crescent(x, 44 + row * 30, 15, -Math.PI / 2), 1.1);
+    for (let x = -70; x < w; x += 88) cut(g, circ(x + 10 * r(), hgt - 12, 5), 1);
+  });
+}
+const seaBack = seaStrip(DYE.jade, 5, 150, 190), seaFront = seaStrip(DYE.indigo, 9, 120, 150);
+function cloudPiece(col, seed) {
+  return piece(520, 300, 260, 30, 1.3, g => {
+    const blobs = [[-170, 60, 62], [-80, 96, 78], [30, 70, 70], [120, 104, 74], [200, 56, 56], [-20, 150, 56], [70, 168, 44]];
+    dye(g, g => { g.beginPath(); g.rect(-250, -30, 500, 70); for (const [x, y, r] of blobs) { g.moveTo(x + r, y); g.arc(x, y, r, 0, TAU); } }, col, 0);
+    for (const [x, y, r] of blobs) { g.strokeStyle = INK; g.lineWidth = 2; cut(g, g => { g.beginPath(); g.arc(x, y, r * .66, .9, 5.6); g.arc(x + r * .08, y + r * .04, r * .4, 5.3, 1.3, true); g.closePath(); }, 1.5); cut(g, circ(x, y, r * .14), 1.1); }
+    for (let x = -230; x < 240; x += 46) cut(g, crescent(x, -6, 13, Math.PI / 2), 1.1);
+  });
+}
+const cloudL = cloudPiece(DYE.ochre, 3), cloudR = cloudPiece(DYE.hide, 4);
+// hanging lantern (scenery, upper left), origin at the top of its cord
+const lanternSp = piece(220, 420, 110, 10, 1.4, g => {
+  g.strokeStyle = INK; g.lineWidth = 4; g.beginPath(); g.moveTo(0, 0); g.lineTo(0, 96); g.stroke();
+  dye(g, g => { g.beginPath(); g.roundRect(-34, 90, 68, 20, 5); }, DYE.indigo, 2.2);
+  dye(g, g => { g.beginPath(); g.ellipse(0, 190, 86, 84, 0, 0, TAU); }, DYE.gold, 2.6);
+  dye(g, g => { g.beginPath(); g.roundRect(-34, 268, 68, 20, 5); }, DYE.indigo, 2.2);
+  for (let i = -3; i <= 3; i++) cut(g, g => { const x = i * 22, hh = 70 * Math.sqrt(1 - (i / 4) ** 2); g.beginPath(); g.moveTo(x, 190 - hh); g.quadraticCurveTo(x + 9 + i * 2.6, 190, x, 190 + hh); g.quadraticCurveTo(x - 9 + i * 2.6, 190, x, 190 - hh); g.closePath(); }, 1.3);
+  dye(g, g => flame(g, 0, 288, 0, 396, 26, 6), DYE.violet, 2); cut(g, slit(0, 304, 0, 376, 7), 1);
+});
+
+// ───────────────────────── cloth, light, post ─────────────────────────
+const clothTile = (() => {
+  const c = mk(256, 256), g = c.getContext('2d'), im = g.createImageData(256, 256), r = mulberry(11);
+  for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) {
+    const wx = x + 1.4 * Math.sin(y * TAU / 64), wy = y + 1.4 * Math.sin(x * TAU / 128);
+    const a = Math.sin(wx * TAU / 4), b = Math.sin(wy * TAU / 4);
+    let v = .93 + .05 * a * b + .025 * (a + b) * .5 + (r() - .5) * .05;
+    if (r() < .004) v -= .12;
+    const i = (y * 256 + x) * 4; im.data[i] = clamp(v * 255, 0, 255); im.data[i + 1] = clamp(v * 252, 0, 255); im.data[i + 2] = clamp(v * 246, 0, 255); im.data[i + 3] = 255;
+  }
+  g.putImageData(im, 0, 0); return c;
+})();
+const clothPat = ctx.createPattern(clothTile, 'repeat');
+const blotch = (() => {   // low-frequency cloth density, world-anchored
+  const c = mk(480, 270), g = c.getContext('2d'), r = mulberry(31); g.fillStyle = '#fff'; g.fillRect(0, 0, 480, 270);
+  for (let i = 0; i < 90; i++) { const x = r() * 480, y = r() * 270, rad = 20 + r() * 70; const gr = g.createRadialGradient(x, y, 0, x, y, rad); gr.addColorStop(0, `rgba(150,110,70,${.03 + r() * .06})`); gr.addColorStop(1, 'rgba(150,110,70,0)'); g.fillStyle = gr; g.fillRect(x - rad, y - rad, rad * 2, rad * 2); }
+  return c;
+})();
+const grain = (() => { const c = mk(512, 512), g = c.getContext('2d'), im = g.createImageData(512, 512), r = mulberry(5); for (let i = 0; i < 512 * 512; i++) { const v = 128 + (r() - .5) * 90; im.data[i * 4] = im.data[i * 4 + 1] = im.data[i * 4 + 2] = v; im.data[i * 4 + 3] = 255; } g.putImageData(im, 0, 0); return c; })();
+const small = mk(480, 270), sg = small.getContext('2d');
+const LAMP = [1190, 350];
+
+// ───────────────────────── choreography ─────────────────────────
+const camW = t => t < 5 ? eio(seg(t, .125, 1.95)) : 1 - eio(seg(t, 7.85, DUR - .125));   // 0 = match pose, 1 = wide
+function camera(t) {
+  const w = camW(t), Z = lerp(Z0, 1, w);
+  const mx = R0[0], my = R0[1] - 20 / Z0;     // match centre puts the bottle at (960,560)
+  return { Z, cx: lerp(mx, 960, w), cy: lerp(my, 540, w) };
+}
+const trem = (id, t, a = 1) => [(vnoise(t * 3.1 + id * 17.3) - .5) * 5 * a, (vnoise(t * 2.7 + id * 31.7 + 9) - .5) * 5 * a, (vnoise(t * 2.3 + id * 7.1 + 4) - .5) * .04 * a];
+function bottlePose(t) {
+  // amplitude of free movement: zero at both ends (match pose)
+  const live = ss(seg(t, .125, 1.1)) * (1 - ss(seg(t, 7.55, 8.05)));
+  let x = R0[0], y = R0[1], a = -25;
+  // gentle bob, then the dance sway
+  const dance = ss(seg(t, 2.3, 2.9)) * (1 - ss(seg(t, 4.75, 5.0)));
+  const beat = (t - 2.3) * TAU / .84;
+  x += live * (6 * Math.sin(t * 1.9) + dance * 42 * Math.sin(beat));
+  y += live * (7 * Math.sin(t * 2.6 + 1) - dance * 16 * Math.abs(Math.sin(beat)));
+  a += live * (3 * Math.sin(t * 2.1) + dance * 19 * Math.sin(beat + .5));
+  // anticipation: crouch and lean
+  const ant = ss(seg(t, 4.85, 5.3)) * (1 - seg(t, T_BREATH, T_BREATH + .12));
+  y += ant * 30; a += ant * 22;
+  // lift and spin, then float down
+  const up = eo(seg(t, T_BREATH, T_BREATH + .75)) * (1 - eio(seg(t, 6.75, 7.75)));
+  const hang = seg(t, T_BREATH + .5, 6.9) * (1 - seg(t, 6.9, 7.6));
+  y -= up * 165 + hang * 8 * Math.sin(t * 5);
+  x += up * 10 * Math.sin((t - T_BREATH) * 2.4);
+  const sp = seg(t, T_BREATH, 7.25); a -= 720 * (1 - Math.pow(1 - sp, 2.6));
+  // settle: a small overshoot when it lands
+  const land = t - 7.75; if (land > 0) { y += 9 * Math.exp(-land * 7) * Math.sin(land * 16) * (1 - seg(t, 8.0, 8.3)); }
+  const tr = trem(1, t, live);
+  return { x: x + tr[0] * .6, y: y + tr[1] * .6, a: a * D2R + tr[2] };
+}
+const lampGain = t => {
+  const fl = 1 + .035 * (vnoise(t * 7.1) - .5) * 2 + .012 * Math.sin(t * 23.7) + .01 * Math.sin(t * 41.3 + 1);
+  const d = t - T_BREATH; const flare = d > 0 ? (.30 * Math.exp(-d * 1.5) * (1 - Math.exp(-d * 30)) + .07 * (1 - seg(t, 7.2, 8.6))) : 0;
+  return fl + flare;
+};
+
+// ───────────────────────── drawing ─────────────────────────
+function put(sp, x, y, ang, sx = 1, sy = 1, blur = 0, alpha = 1) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(ang); ctx.scale(sx / sp.res, sy / sp.res);
+  if (blur > .3) ctx.filter = `blur(${(blur * sp.res).toFixed(1)}px)`;
+  ctx.globalAlpha = alpha; ctx.drawImage(sp.c, -sp.ox * sp.res, -sp.oy * sp.res); ctx.restore();
+}
+function rod(x0, y0, x1, y1, w = 5, a = .5) {   // sharp near the puppet, soft further from the cloth
+  const g = ctx.createLinearGradient(x0, y0, x1, y1); g.addColorStop(0, `rgba(70,45,32,${a})`); g.addColorStop(.5, `rgba(90,60,42,${a * .62})`); g.addColorStop(1, `rgba(110,75,50,${a * .3})`);
+  ctx.strokeStyle = g; ctx.lineCap = 'round';
+  ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+  const g3 = ctx.createLinearGradient(x0, y0, x1, y1); g3.addColorStop(.12, 'rgba(110,75,50,0)'); g3.addColorStop(.7, `rgba(110,75,50,${a * .22})`); g3.addColorStop(1, `rgba(110,75,50,${a * .26})`);
+  ctx.strokeStyle = g3; ctx.lineWidth = w * 2.6; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+}
+const angLerp = (a, b, k) => { let d = ((b - a + Math.PI) % TAU + TAU) % TAU - Math.PI; return a + d * k; };
+
+function drawDragon(tq, t) {
+  const sH = headS(tq);
+  const fade = seg(t, 7.75, 8.75), blur = 9 * (1 - seg(t, .7, 1.7)) + 16 * fade, alpha = 1 - fade * fade;
+  if (alpha <= .01) return;
+  const grow = 1 + .1 * fade, HG = 1.22 * grow;
+  const wig = s => 9 * Math.sin(s * .012 - tq * 5.2);
+  const at = (s, id) => { const p = onPath(s), w = wig(s), tr = trem(id, tq, .8); return [p[0] - Math.sin(p[2]) * w + tr[0], p[1] + Math.cos(p[2]) * w + tr[1], p[2] + .0016 * 9 * Math.cos(s * .012 - tq * 5.2) * 8 + tr[2]]; };
+  const bp = bottlePose(tq);
+  // rods (head, middle, tail)
+  let off = 60; const segPos = [];
+  for (let i = 0; i < NSEG; i++) { off += segD(i) * (i ? 1 : .6); segPos.push(at(sH - off, 10 + (i >> 2))); off += 0; }
+  const hp = at(sH, 9);
+  if (hp[0] < -400 && segPos[NSEG - 1][0] < -400) return;
+  ctx.save(); ctx.globalAlpha = alpha;
+  for (const [p, hx] of [[hp, 1260], [segPos[8], 960], [segPos[15], 700]]) rod(p[0], p[1], lerp(p[0], hx, .35), 1240, 5, .46 * alpha);
+  ctx.restore();
+  // tail fan
+  const tl = segPos[NSEG - 1];
+  put(tailSp, tl[0] - Math.cos(tl[2]) * 14, tl[1] - Math.sin(tl[2]) * 14, tl[2] + .35 * Math.sin(tq * 4.4 - 2), HG, -HG, blur, alpha);
+  // body from the tail forward so the head side overlaps
+  for (let i = NSEG - 1; i >= 0; i--) {
+    const p = segPos[i];
+    if (i === 2) put(finA, p[0], p[1], p[2] + .5 + .3 * Math.sin(tq * 4.2 - .6), HG, -HG, blur, alpha);
+    if (i === 9) put(finB, p[0], p[1], p[2] + .6 + .34 * Math.sin(tq * 4.2 - 2.2), grow, -grow, blur, alpha);
+    put(segSp[i], p[0], p[1], p[2], grow, -grow, blur, alpha);
+  }
+  // head: turns toward the bottle while coiling, fully for the breath
+  const aim = .28 * ss(seg(tq, 2.2, 3.0)) * (1 - seg(tq, 6.2, 6.8)) + .62 * ss(seg(tq, 4.5, 5.0)) * (1 - ss(seg(tq, 6.0, 6.5)));
+  const toB = Math.atan2(bp.y + 40 - hp[1], bp.x - hp[0]);
+  const rear = ss(seg(tq, 4.8, 5.2)) * (1 - seg(tq, T_BREATH - .04, T_BREATH + .08));
+  const ha = angLerp(hp[2], toB, aim) + rear * .32;
+  const open = .1 + .08 * Math.sin(tq * 6) + .5 * ss(seg(tq, 5.15, T_BREATH)) * (1 - ss(seg(tq, 5.9, 6.3)));
+  const cs = Math.cos(ha), sn = Math.sin(ha), loc = (lx, ly) => [hp[0] + (lx * cs + ly * sn) * HG, hp[1] + (lx * sn - ly * cs) * HG];   // mirrored in y
+  const jh = loc(22, -16);
+  put(jawSp, jh[0], jh[1], ha - open, HG, -HG, blur, alpha);
+  put(headSp, hp[0], hp[1], ha, HG, -HG, blur, alpha);
+  // whiskers: dark barbels trailing from the snout
+  ctx.save(); ctx.globalAlpha = alpha * .9; ctx.strokeStyle = INK; ctx.lineCap = 'round'; if (blur > .3) ctx.filter = `blur(${blur.toFixed(1)}px)`;
+  for (const [k, len] of [[1, 150], [-1, 118]]) {
+    const b = loc(150, k > 0 ? 6 : -2), sw = .5 * Math.sin(tq * 3.6 + k), back = ha + Math.PI + k * (.75 + sw * .3);
+    const c1 = [b[0] + Math.cos(ha + k * 1.3) * 50, b[1] + Math.sin(ha + k * 1.3) * 50], e = [c1[0] + Math.cos(back) * len, c1[1] + Math.sin(back) * len];
+    ctx.lineWidth = 3.4; ctx.beginPath(); ctx.moveTo(b[0], b[1]); ctx.quadraticCurveTo(c1[0], c1[1], lerp(c1[0], e[0], .5), lerp(c1[1], e[1], .5)); ctx.stroke();
+    ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(lerp(c1[0], e[0], .5), lerp(c1[1], e[1], .5)); ctx.quadraticCurveTo(lerp(c1[0], e[0], .8), lerp(c1[1], e[1], .8) + 10 * sw, e[0], e[1] + 16 * sw); ctx.stroke();
+  }
+  ctx.restore();
+  // breath: a carved cloud pressed on between mouth and bottle, swapped through three sizes
+  const bt = tq - T_BREATH;
+  if (bt >= -.001 && bt < 1.0) {
+    const n = bt < .084 ? 0 : bt < .25 ? 1 : 2, lift = seg(bt, .5, 1.0), m = loc(150, -6);
+    const tb = Math.atan2(R0[1] + 70 - m[1], R0[0] - m[0]), tr = trem(40, tq, 2);
+    put(breathSp[n], m[0] + tr[0], m[1] + tr[1], tb + tr[2], 1.15 + lift * .25, 1.15 + lift * .25, lift * 14, (1 - lift) * alpha);
+  }
+}
+
+function drawFrame(t) {
+  const fq = Math.floor(t * FPS + 1e-4), tq = Math.floor(fq / 2) * 2 / FPS;   // puppets move on twos
+  const cam = camera(t), Z = cam.Z, gain = lampGain(t);
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1; ctx.filter = 'none';
+  const setCam = () => ctx.setTransform(Z, 0, 0, Z, 960 - cam.cx * Z, 540 - cam.cy * Z);
+  // 1. lamplight on the cloth: broad lobe + hotspot
+  ctx.fillStyle = rgb([150, 84, 30], gain); ctx.fillRect(0, 0, W, H);
+  setCam();
+  const lj = [LAMP[0] + (vnoise(t * 5.3) - .5) * 14, LAMP[1] + (vnoise(t * 4.7 + 5) - .5) * 10];
+  let gr = ctx.createRadialGradient(lj[0], lj[1], 0, lj[0], lj[1], 1320);
+  gr.addColorStop(0, rgb([255, 226, 158], gain)); gr.addColorStop(.3, rgb([252, 208, 128], gain)); gr.addColorStop(.62, rgb([226, 160, 76], gain)); gr.addColorStop(1, rgb([150, 84, 30], gain));
+  ctx.fillStyle = gr; ctx.fillRect(-200, -200, 2320, 1480);
+  const g2 = gain * (1 + .05 * (vnoise(t * 9.3 + 3) - .5) * 2);
+  gr = ctx.createRadialGradient(lj[0], lj[1], 0, lj[0], lj[1], 300);
+  gr.addColorStop(0, `rgba(255,196,96,${clamp(.34 * g2, 0, 1)})`); gr.addColorStop(.45, `rgba(255,190,90,${clamp(.15 * g2, 0, 1)})`); gr.addColorStop(1, 'rgba(255,200,110,0)');
+  ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = gr; ctx.fillRect(lj[0] - 300, lj[1] - 300, 600, 600);
+  // 2. the hide: everything multiplies
+  ctx.globalCompositeOperation = 'multiply';
+  // scenery
+  const sway = Math.floor(t * 6 + 1e-4);
+  put(cloudL, 250, 30, .02 * Math.sin(t * .8)); put(cloudR, 1680, 26, -.02 * Math.sin(t * .7 + 1));
+  put(lanternSp, 196, 150, .045 * Math.sin(t * 1.5) + .012 * Math.sin(t * 3.1));
+  put(seaBack, [0, 16, 28, 14][sway % 4] - 20, 905 + [0, -6, 0, 5][sway % 4], 0);
+  put(seaFront, -[0, 14, 26, 12][(sway + 1) % 4], 962 + [0, 5, 0, -5][sway % 4], 0);
+  // dragon
+  drawDragon(tq, t);
+  // bottle on its rod
+  const b = bottlePose(tq);
+  rod(b.x, b.y, b.x + 34 + (b.x - 960) * .2, 1260, 5.5, .55);
+  put(bottleSp, b.x, b.y, b.a, LW / BL, LW / BL);
+  // 3. cloth weave + density
+  ctx.globalAlpha = .9; ctx.drawImage(blotch, 0, 0, 1920, 1080); ctx.globalAlpha = 1;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  clothPat.setTransform(new DOMMatrix([Z * .62, 0, 0, Z * .62, 960 - cam.cx * Z, 540 - cam.cy * Z]));
+  ctx.fillStyle = clothPat; ctx.fillRect(0, 0, W, H);
+  // 4. lacquered frame round the cloth
+  ctx.globalCompositeOperation = 'source-over'; setCam();
+  ctx.fillStyle = '#170a06'; ctx.fillRect(-300, -300, 2520, 322); ctx.fillRect(-300, 1058, 2520, 400); ctx.fillRect(-300, -300, 326, 1700); ctx.fillRect(1894, -300, 400, 1700);
+  ctx.strokeStyle = rgb([196, 138, 52], gain * .8); ctx.lineWidth = 2.5; ctx.strokeRect(18, 14, 1884, 1052);
+  ctx.strokeStyle = 'rgba(255,190,110,.35)'; ctx.lineWidth = 3; ctx.strokeRect(27.5, 23.5, 1865, 1033);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  // 5. focus bloom from the lamp (warm), vignette, grain
+  sg.setTransform(1, 0, 0, 1, 0, 0); sg.filter = 'blur(5px)'; sg.drawImage(cv, 0, 0, 480, 270); sg.filter = 'none';
+  ctx.globalCompositeOperation = 'screen'; ctx.globalAlpha = .30; ctx.drawImage(small, 0, 0, W, H);
+  ctx.globalCompositeOperation = 'soft-light'; ctx.globalAlpha = .35; ctx.drawImage(small, 0, 0, W, H);
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'multiply';
+  gr = ctx.createRadialGradient(960, 520, 420, 960, 540, 1180); gr.addColorStop(0, 'rgb(255,255,255)'); gr.addColorStop(.6, 'rgb(236,206,170)'); gr.addColorStop(1, 'rgb(150,96,56)');
+  ctx.fillStyle = gr; ctx.fillRect(0, 0, W, H);
+  ctx.globalCompositeOperation = 'overlay'; ctx.globalAlpha = .1;
+  const gx = Math.floor(hash(fq * 1.7 + 3) * 256), gy = Math.floor(hash(fq * 2.3 + 8) * 256);
+  for (let y = -gy; y < H; y += 512) for (let x = -gx; x < W; x += 512) ctx.drawImage(grain, x, y);
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+  placard(t);
+  if (GUIDE) {
+    ctx.save(); ctx.translate(960, 560); ctx.rotate(-25 * D2R); ctx.strokeStyle = '#0ff'; ctx.lineWidth = 1.5; bottleOutline(ctx, 300); ctx.stroke(); ctx.strokeRect(.44 * 300, -.045 * 300, .06 * 300, .09 * 300); ctx.restore();
+  }
+}
+
+// ───────────────────────── storyteller's placard ─────────────────────────
+const LINES = [{ a: .3, b: 5.1, s: 'I danced with a shadow behind a lantern' }, { a: 5.1, b: DUR - .3, s: 'A dragon made of light' }];
+const FONT = '600 62px "Cormorant G", serif';
+function placard(t) {
+  for (const ln of LINES) {
+    if (t < ln.a || t > ln.b) continue;
+    const k = Math.min(eo(seg(t, ln.a, ln.a + .3)), 1 - ei(seg(t, ln.b - .24, ln.b)));
+    ctx.save(); ctx.font = FONT; ctx.textBaseline = 'alphabetic';
+    const tw = ctx.measureText(ln.s).width, bw = tw + 190, bh = 92, x = 960 - bw / 2, y = 902 + (1 - k) * 200;
+    ctx.shadowColor = 'rgba(20,6,0,.55)'; ctx.shadowBlur = 22; ctx.shadowOffsetY = 8;
+    const lg = ctx.createLinearGradient(0, y, 0, y + bh); lg.addColorStop(0, '#34150c'); lg.addColorStop(.5, '#200b06'); lg.addColorStop(1, '#150703');
+    ctx.fillStyle = lg; ctx.beginPath(); ctx.roundRect(x, y, bw, bh, 7); ctx.fill();
+    ctx.shadowColor = 'transparent';
+    ctx.strokeStyle = '#c9963c'; ctx.lineWidth = 1.6; ctx.strokeRect(x + 8.5, y + 8.5, bw - 17, bh - 17);
+    // small carved seals: fretwork squares
+    for (const sx of [x + 42, x + bw - 42]) {
+      ctx.save(); ctx.translate(sx, y + bh / 2); ctx.rotate(Math.PI / 4); ctx.fillStyle = '#c9963c'; ctx.fillRect(-13, -13, 26, 26); ctx.fillStyle = '#200b06'; ctx.fillRect(-8, -8, 16, 16); ctx.fillStyle = '#c9963c'; ctx.fillRect(-3.5, -3.5, 7, 7); ctx.restore();
+    }
+    ctx.fillStyle = '#f6e7c4'; ctx.textAlign = 'center'; ctx.fillText(ln.s, 960, y + 65);
+    ctx.restore();
+  }
+}
+
+window.render = t => drawFrame(clamp(t, 0, DUR));
+window.BOTTLE = t => { const c = camera(t), b = bottlePose(Math.floor(Math.floor(t * FPS + 1e-4) / 2) * 2 / FPS); return { x: 960 + (b.x - c.cx) * c.Z, y: 540 + (b.y - c.cy) * c.Z, L: LW * c.Z, deg: b.a / D2R }; };
+window.EV = [{ t: 1.1, type: 'whoosh' }, { t: 2.9, type: 'chime' }, { t: 5.2, type: 'thump' }, { t: T_BREATH, type: 'whoosh' }, { t: 5.6, type: 'chime' }, { t: 7.3, type: 'whoosh' }, { t: 7.8, type: 'thump' }];
+document.fonts.load(FONT).then(() => document.fonts.ready).then(() => { drawFrame(0); window.READY = true; });
+</script>
