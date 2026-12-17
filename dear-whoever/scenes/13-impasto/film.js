@@ -148,67 +148,122 @@ function stageAt(t) {
   return { w, b, N, nrot, crop, nP, cork, tube, hN, hF, hNl: toL(hN), hFl: toL(hF), low, Xw: toW([w.X, GY])[0] };
 }
 
+// one loaded brush stroke from a to b: round ends, optional taper (narrow at a) and bend, so the marks follow the form
+function B(S, a, b, wid, c, c2, seed, o = {}) {
+  const dx = b[0] - a[0], dy = b[1] - a[1];
+  S.push({ x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2, ang: Math.atan2(dy, dx), len: Math.hypot(dx, dy) + wid * (o.cap ?? .8), wid, c, c2: c2 || c, seed, type: BRUSH, alpha: o.alpha ?? 1, hgt: o.hgt ?? 1, bend: o.bend ?? 0, skew: 0, taper: o.taper ?? 0, app: 0 });
+}
+const dirOf = (a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], d = Math.hypot(dx, dy) || 1; return [dx / d, dy / d]; };
+const along = (a, d, k) => [a[0] + d[0] * k, a[1] + d[1] * k];
+
 function drawWoman(S, st, t) {
-  const w = st.w, sd = 100;
+  const w = st.w, sd = 100, kn = w.kn;
   const up = R([0, -1], w.lean), fw = R([1, 0], w.lean);
-  // far arm
-  const aF = ik(add(w.sh, [8, 4]), st.hFl, 94, 90, 1), aN = ik(add(w.sh, [-4, 6]), st.hNl, 94, 90, 1);
-  K(S, add(w.sh, [8, 4]), aF.j, 36, C.coatD, C.coatM, sd + 1); K(S, aF.j, aF.e, 30, C.coatD, C.coatM, sd + 2);
-  D_(S, aF.e, 26, 21, .3, C.skinM, C.skinD, sd + 3);
-  // legs (far first)
+  const tb = (u, v) => add(w.hip, [fw[0] * u + up[0] * v, fw[1] * u + up[1] * v]);
+  const shF = add(w.sh, [8, 4]), shN = add(w.sh, [-4, 6]);
+  const aF = ik(shF, st.hFl, 94, 90, 1), aN = ik(shN, st.hNl, 94, 90, 1);
+  // far arm: sleeve rounding over the elbow, narrowing to the wrist
+  { const fd = dirOf(aF.j, aF.e);
+    B(S, shF, aF.j, 36, C.coatD, C.coatM, sd + 1, { cap: .7 });
+    B(S, along(aF.e, fd, -5), aF.j, 33, C.coatD, C.coatM, sd + 2, { taper: .26, cap: .6 });
+    B(S, along(aF.e, fd, -2), along(aF.e, fd, 9), 20, C.skinM, mixc(C.skinM, C.skinD, .5), sd + 3, { cap: 1 });
+    B(S, along(aF.e, fd, 9), along(aF.e, fd, 16), 12, C.skinM, mixc(C.skinM, C.skinD, .5), sd + 4, { cap: .9 }); }
+  // lower legs and boots (far first)
   w.legs.forEach((l, i) => {
-    const c = i ? C.leg : mixc(C.leg, C.coatD, .3);
-    K(S, l.knee, l.foot, 36, c, C.leg, sd + 10 + i * 5, { over: 1.04 });
-    const kneel = w.kn > .5 && i === 1;
-    const toe = kneel ? add(l.foot, [-34, 6]) : add(l.foot, [40, 0]);
-    K(S, add(l.foot, kneel ? [8, 4] : [-12, -4]), toe, 24, C.boot, C.bootL, sd + 11 + i * 5, { over: 1.05 });
+    const c = i ? C.leg : mixc(C.leg, C.coatD, .3), q = sd + 10 + i * 5;
+    const kneel = kn > .5 && i === 1, up_ = dirOf(l.foot, l.knee);
+    B(S, along(l.foot, up_, 10), l.knee, 37, c, C.leg, q, { taper: .3, cap: .5, bend: kneel ? 0 : .05 });      // shin, slim at the ankle
+    const heel = add(l.foot, kneel ? [8, 4] : [-11, -1]), toe = kneel ? add(l.foot, [-34, 6]) : add(l.foot, [37, 1]);
+    B(S, along(l.foot, up_, 26), along(l.foot, up_, 3), 27, C.boot, C.boot, q + 1, { cap: .5 });                 // boot shaft
+    B(S, heel, toe, 22, C.boot, mixc(C.boot, C.bootL, .3), q + 2, { cap: .9, taper: .1 });                       // foot, round toe
+    B(S, add(mix2(heel, toe, .55), [0, -6]), add(toe, kneel ? [5, -5] : [-6, -5]), 6, C.bootL, C.bootL, q + 3, { alpha: .6, cap: 1, bend: kneel ? .3 : -.3 });
   });
-  // coat skirt over the thighs
-  w.legs.forEach((l, i) => {
-    const kneeDrop = add(l.knee, [0, lerp(46, 16, w.kn)]);
-    K(S, l.hip, l.knee, i ? 70 : 62, i ? C.coatM : C.coatD, i ? C.coatL : C.coatM, sd + 20 + i, { over: 1.12 });
-    K(S, l.knee, kneeDrop, i ? 62 : 54, i ? C.coatM : C.coatD, C.coatD, sd + 22 + i, { over: 1.3 });
-  });
+  // coat skirt: falls from the hips over the thighs to a soft hem
+  const drop = lerp(46, 16, kn), hems = w.legs.map(l => add(l.knee, [0, drop]));
+  { const hm = mix2(hems[0], hems[1], .5), gap = Math.hypot(hems[0][0] - hems[1][0], hems[0][1] - hems[1][1]);
+    B(S, add(w.hip, [0, 10]), mix2(hm, w.hip, .6 * kn), clamp(gap * .9, 52, 90) * (1 - .4 * kn), C.coatD, C.coatM, sd + 19, { cap: .6, taper: .1 });  // the drape between her legs
+    w.legs.forEach((l, i) => {
+      B(S, l.hip, l.knee, i ? 72 : 64, i ? C.coatM : C.coatD, i ? C.coatL : C.coatM, sd + 20 + i, { cap: .7, taper: .08 });
+      B(S, l.knee, hems[i], i ? 66 : 58, i ? C.coatM : C.coatD, C.coatD, sd + 22 + i, { cap: .8 });
+    });
+    const front = hems[0][0] > hems[1][0] ? 0 : 1;
+    if (kn < .98) B(S, hems[1 - front], hems[front], 30, C.coatD, C.coatM, sd + 24, { cap: 1, bend: -.12 * (1 - kn), alpha: .95 * (1 - kn) });   // hem edge, heavy cloth
+    B(S, mix2(w.legs[1].hip, w.legs[1].knee, .12), mix2(w.legs[1].knee, hems[1], .6), 22, C.coatL, C.coatM, sd + 25, { alpha: .7, bend: .06, cap: .8 });   // a fold catching light
+  }
+  if (kn > .05) B(S, tb(-14, 6), [w.hip[0] - 46, GY - 14], 56 * kn, C.coatD, C.coatM, sd + 26, { cap: .8, bend: .1, alpha: Math.min(1, kn * 2) });   // kneeling, the coat tail folds onto the sand behind her
   // scarf tail streaming behind in the sea breeze
   const windy = .5 + .5 * Math.sin(t * .7) + .35 * ss(seg(t, T_LOOK, T_LOOK + .8));
   let p = add(w.neck, R([-20, 10], w.lean));
   for (let i = 0; i < 7; i++) { const u = i / 6; const a = 2.25 + .35 * windy - u * .25 + .26 * Math.sin(t * 2.6 - u * 3.4) * (.3 + u) - w.walk * .25; const q = add(p, [Math.cos(a) * 30, Math.sin(a) * 30]);
-    K(S, p, q, 30 - i * 1.6, i % 2 ? C.red : C.redD, i % 2 ? C.redL : C.red, sd + 30 + i, { over: 1.3, hgt: 1.3 }); p = q; }
-  for (let i = -1; i <= 1; i++) K(S, p, add(p, R([14, i * 9], 2.3)), 5, C.red, C.redL, sd + 38 + i, { type: LINE });
-  // torso
-  const tb = (u, v) => add(w.hip, add([fw[0] * u, fw[1] * u], [up[0] * v, up[1] * v]));
-  K(S, tb(-24, -6), tb(-20, 150), 44, C.coatD, C.coatD, sd + 40);
-  K(S, tb(0, -10), tb(2, 158), 58, C.coatM, C.coatD, sd + 41);
-  K(S, tb(24, 0), tb(24, 150), 36, C.coatL, C.coatM, sd + 42);
-  K(S, tb(40, 8), tb(41, 142), 8, C.rim, C.rim, sd + 43, { hgt: 1.4, alpha: .92 });                // sun on her front edge
-  D_(S, tb(2, 150), 64, 50, w.lean, C.coatM, C.coatL, sd + 44);
-  // head
-  const Hd = v => add(w.headC, R(v, w.ha));
-  D_(S, Hd([-36, -16]), 36, 32, w.ha, C.hairM, C.hairD, sd + 50, { hgt: 1.5 });                    // bun
-  D_(S, Hd([2, 2]), 70, 84, w.ha, C.skinM, C.skinL, sd + 51);                                      // face
-  K(S, Hd([12, -8]), Hd([33, 10]), 30, C.skinL, C.skinL, sd + 52, { over: 1 });                    // lit cheek and brow plane
-  K(S, Hd([33, -4]), Hd([43, 12]), 11, C.skinL, C.skinM, sd + 53, { over: 1 });                    // nose
-  K(S, Hd([-14, 20]), Hd([16, 36]), 16, C.skinD, C.skinM, sd + 54, { over: 1, alpha: .8 });        // jaw shadow
-  K(S, Hd([17, -7]), Hd([28, -5]), 4.5, C.leg, C.leg, sd + 55, { type: LINE, over: 1 });           // eye
-  K(S, Hd([15, -16]), Hd([31, -15]), 4, C.hairD, C.hairD, sd + 56, { type: LINE, over: 1 });       // brow
+    B(S, p, q, 31 - i * 2.1, i % 3 === 1 ? C.redD : C.red, i % 2 ? C.redL : C.red, sd + 30 + i, { cap: .75, hgt: 1.3, bend: (i % 2 ? .12 : -.1) }); p = q; }
+  for (let i = -1; i <= 1; i++) K(S, add(p, R([-4, i * 5], 2.3)), add(p, R([17, i * 8], 2.3)), 4.5, C.red, C.redL, sd + 38 + i, { type: LINE });
+  // torso: a rounded back, the coat hanging from the shoulders
+  B(S, tb(-19, -12), tb(-20, 144), 50, C.coatD, C.coatD, sd + 40, { bend: -.2, cap: .7 });          // the back, bowed
+  B(S, tb(2, -22), tb(2, 154), 60, C.coatM, C.coatD, sd + 41, { cap: .6 });
+  B(S, tb(22, -8), tb(19, 144), 42, C.coatL, C.coatM, sd + 42, { bend: .12, cap: .7 });              // the lit front
+  B(S, tb(-30, 92), tb(-10, 164), 30, C.coatD, C.coatM, sd + 45, { bend: -.3, cap: .8 });            // round of the upper back
+  B(S, tb(-22, 150), tb(22, 148), 44, C.coatM, C.coatL, sd + 44, { bend: lerp(-.3, -.3, 0), cap: .8 });   // over the shoulders
+  B(S, tb(37, 62), tb(33, 138), 6, C.rim, C.rim, sd + 43, { hgt: 1.4, alpha: .85, bend: .16, cap: 1 });   // sun on her front edge
+  for (let i = 0; i < 3; i++) D_(S, tb(27 - i, 38 + i * 34), 8, 8, 0, C.coatD, C.coatD, sd + 46 + i, { alpha: .8 });   // buttons
+  // head: neck, hair mass, then the face in planes
+  const Hd = v => add(w.headC, R(v, w.ha)), H = (a, b, wid, c, c2, s, o) => B(S, Hd(a), Hd(b), wid, c, c2, s, o);
+  const HL = (a, b, wid, c, s, o) => K(S, Hd(a), Hd(b), wid, c, c, s, { type: LINE, over: 1, ...o });
+  B(S, Hd([-6, 24]), add(w.neck, R([0, 4], w.lean)), 36, C.skinD, C.skinM, sd + 49, { cap: .4 });    // neck
+  const skin = mixc(C.skinM, C.skinL, .55), hairS = mixc(C.hairM, C.hairD, .5);
+  D_(S, Hd([-41, -10]), 36, 34, w.ha, C.hairM, C.hairD, sd + 50, { hgt: 1.5 });                      // bun
+  D_(S, Hd([-8, -10]), 76, 64, w.ha, C.hairM, hairS, sd + 51, { hgt: 1.2 });                         // skull
+  D_(S, Hd([9, 5]), 54, 72, w.ha + .1, C.skinM, mixc(C.skinM, C.skinL, .2), sd + 52);                                      // face
+  H([-8, 15], [16, 33], 13, C.skinD, C.skinM, sd + 54, { alpha: .7, bend: .15, cap: .8 });           // jaw, in shadow
+  H([3, 0], [15, 23], 30, C.skinM, skin, sd + 53, { bend: -.2, cap: .8 });                           // cheek
+  H([12, -6], [24, 16], 20, skin, C.skinL, sd + 153, { bend: -.2, cap: .9 });                        // the lit front of the cheek
+  H([23, -27], [26, -13], 18, C.skinL, skin, sd + 55, { bend: -.35, cap: .9 });                       // brow bone and forehead, lit
+  H([4, -24], [20, -22], 14, skin, C.skinM, sd + 155, { cap: .9, bend: .15 });                       // temple
+  D_(S, Hd([13, 9]), 17, 11, w.ha + .5, mixc(C.skinM, C.redL, .32), C.skinM, sd + 56, { alpha: .4 });   // a flush on the cheekbone
+  H([18, 28], [28.5, 31], 16, C.skinM, skin, sd + 57, { cap: 1 });
+  H([0, 30], [18, 37], 9, C.skinD, C.skinM, sd + 157, { alpha: .6, cap: 1 });                         // under the jaw                                     // chin
+  H([29, -6], [40, 6.5], 13, C.skinL, skin, sd + 58, { taper: .6, cap: .9, bend: .06 });
+  H([38, 13.5], [33, 14], 3.5, C.skinD, C.skinD, sd + 59, { alpha: .6, cap: 1 });                        // under the nose
+  H([32, 16], [33, 20], 9, skin, C.skinL, sd + 60, { cap: 1 });                                      // upper lip
+  H([17, -9], [28, -8], 8, C.skinD, C.skinM, sd + 61, { alpha: .45, cap: 1 });                       // eye socket
   const smile = ss(seg(t, 14.5, 15.2));
-  K(S, Hd([22, 22]), Hd([33, 21 - 4 * smile]), 4, C.skinD, C.redD, sd + 57, { type: LINE, over: 1 });   // mouth
-  D_(S, Hd([-8, 2]), 13, 17, w.ha, C.skinD, C.skinM, sd + 58);                                     // ear
-  K(S, Hd([30, -30]), Hd([-34, -26]), 36, C.hairL, C.hairM, sd + 59, { over: 1.1, bend: -.22, hgt: 1.5 });   // crown, lit
-  K(S, Hd([-28, -30]), Hd([-30, 16]), 30, C.hairM, C.hairD, sd + 60, { over: 1.05, hgt: 1.4 });    // back of the head
-  K(S, Hd([8, -32]), Hd([-12, -8]), 16, C.hairL, C.hairM, sd + 61, { over: 1, hgt: 1.3 });         // lock over the temple
+  HL([17, -6], [27.5, -5], 3.1, C.leg, sd + 62, { bend: .45 - 1.1 * smile });                         // eye, lid lowered
+  HL([26, -5.5], [30, -3], 1.6, C.leg, sd + 162, { alpha: .8 });                                     // lashes
+  HL([13, -7], [7, -10], 2, C.skinD, sd + 63, { alpha: .8 }); HL([13, -4], [7, -2], 2, C.skinD, sd + 64, { alpha: .8 });   // crow's feet
+  H([17, -15.5], [29, -14], 3.6, C.hairD, C.hairM, sd + 65, { bend: .3, cap: 1 });                    // brow
+  HL([30, 12], [24, 21], 2.2, C.skinD, sd + 66, { bend: -.3, alpha: .7 });                           // smile line
+  K(S, Hd([22, 23 - 2 * smile]), Hd([34, 22 - 3 * smile]), 3.4, C.skinD, C.redD, sd + 67, { type: LINE, over: 1, bend: .12 + .5 * smile });   // mouth
+  H([27, 26], [32, 25.5], 5, mixc(C.skinM, C.red, .22), C.skinM, sd + 68, { alpha: .85, cap: 1 });        // lower lip
+  H([-9, -3], [-9, 8], 12, C.skinD, C.skinM, sd + 69, { cap: 1, bend: -.3 });                        // ear
+  HL([-8, -2], [-9, 7], 2.2, C.skinD, sd + 90, { bend: .6 });
+  H([-26, -2], [-29, 17], 24, C.hairM, C.hairD, sd + 91, { bend: -.2, hgt: 1.3, cap: .8 });          // hair at the nape
+  H([-2, -15], [-37, -4], 20, C.hairM, hairS, sd + 92, { bend: .2, hgt: 1.3, cap: .8 });             // swept back over the ear
+  H([12, -27], [-37, -19], 20, C.hairL, C.hairM, sd + 93, { bend: .2, hgt: 1.4, cap: .8 });
+  H([22, -34], [-30, -32], 21, C.hairL, C.hairM, sd + 94, { bend: .3, hgt: 1.5, cap: .8 });          // crown, lit
+  H([-30, -21], [-53, -8], 12, C.hairL, C.hairM, sd + 96, { bend: .7, hgt: 1.5, cap: .9 });          // the bun, coiled
+  H([-52, -3], [-34, 2], 11, C.hairD, C.hairM, sd + 97, { bend: .6, hgt: 1.3, cap: .9 });
+  for (let i = 0; i < 6; i++) { const y0 = -36 + i * 5.2, x0 = 20 - i * 4.5;                          // strands combed back to the bun
+    H([x0, y0], [-33, -27 + i * 4.4], 3.2, i % 2 ? C.hairD : hairS, C.hairM, sd + 170 + i, { bend: .24 - i * .02, alpha: .55, cap: 1, hgt: 1.2 }); }
+  HL([-34, 16], [-44, 26], 2.2, C.hairL, sd + 98); HL([-30, 20], [-36, 31], 2, C.hairM, sd + 99);    // loose wisps at the nape
+  HL([20, -36], [8, -45], 2, C.hairL, sd + 199, { bend: .4 });
   // scarf round the neck + the knot and its short end on her chest
   const nk = v => add(w.neck, R(v, w.lean));
-  K(S, nk([-26, 2]), nk([24, 12]), 30, C.red, C.redL, sd + 70, { over: 1.15, hgt: 1.5 });
-  K(S, nk([-22, 16]), nk([26, 24]), 22, C.redD, C.red, sd + 71, { over: 1.1, hgt: 1.4 });
-  D_(S, nk([26, 26]), 24, 22, .4, C.redL, C.red, sd + 72, { hgt: 1.7 });
-  K(S, nk([26, 30]), nk([20, 84]), 22, C.red, C.redD, sd + 73, { over: 1.05, hgt: 1.4 });
-  K(S, nk([34, 30]), nk([36, 70]), 12, C.redL, C.red, sd + 74, { over: 1, hgt: 1.5 });
+  B(S, nk([-27, 3]), nk([24, 12]), 32, C.red, C.redL, sd + 70, { cap: .7, hgt: 1.5, bend: .16 });
+  B(S, nk([-24, 18]), nk([26, 24]), 24, C.redD, C.red, sd + 71, { cap: .7, hgt: 1.4, bend: -.14 });
+  B(S, nk([22, 80]), nk([26, 32]), 23, C.red, C.redD, sd + 73, { cap: .6, hgt: 1.4, taper: .1 });
+  B(S, nk([36, 68]), nk([34, 32]), 12, C.redL, C.red, sd + 74, { cap: .8, hgt: 1.5 });
+  D_(S, nk([26, 26]), 26, 23, .4, C.redL, C.red, sd + 72, { hgt: 1.7 });
+  for (let i = -1; i <= 1; i++) K(S, nk([22 + i * 7, 86]), nk([22 + i * 9, 99]), 3.6, C.red, C.redL, sd + 76 + i, { type: LINE, over: 1 });
   return () => {        // near arm, drawn after the props it holds
-    K(S, add(w.sh, [-4, 6]), aN.j, 40, C.coatM, C.coatL, sd + 80); K(S, aN.j, aN.e, 33, C.coatM, C.coatL, sd + 81);
-    K(S, mix2(aN.j, aN.e, .86), aN.e, 35, C.coatL, C.rim, sd + 82, { over: 1, alpha: .9 });        // cuff catching the sun
-    D_(S, add(aN.e, [4, 0]), 28, 23, .3, C.skinL, C.skinM, sd + 83);
-    K(S, add(aN.e, [0, -8]), add(aN.e, [15, -1]), 9, C.skinL, C.skinM, sd + 84, { over: 1 });      // thumb
+    const fd = dirOf(aN.j, aN.e);
+    B(S, shN, aN.j, 41, C.coatM, C.coatL, sd + 80, { cap: .75 });
+    B(S, along(aN.e, fd, -5), aN.j, 38, C.coatM, C.coatL, sd + 81, { taper: .26, cap: .6 });
+    B(S, add(shN, [4, -8]), mix2(shN, aN.j, .8), 14, C.coatL, C.coatM, sd + 85, { alpha: .6, cap: .9 });    // light along the top of the sleeve
+    B(S, mix2(aN.j, aN.e, .84), along(aN.e, fd, -1), 31, C.coatL, C.rim, sd + 82, { cap: .35, alpha: .9 });   // cuff catching the sun
+    const hs = mixc(C.skinL, C.skinM, .45);
+    B(S, add(aN.e, [-5, -2]), add(aN.e, [10, 3]), 23, C.skinL, hs, sd + 83, { cap: 1 });                     // back of the hand
+    B(S, add(aN.e, [9, 3]), add(aN.e, [16, 6]), 13, C.skinL, hs, sd + 86, { cap: .9 });                      // knuckles
+    for (let i = 0; i < 3; i++) K(S, add(aN.e, [9 + i * 1.5, -3 + i * 5]), add(aN.e, [19 + i * .5, 0 + i * 5]), 1.6, C.skinD, C.skinD, sd + 87 + i, { type: LINE, over: 1, alpha: .5 });
+    B(S, add(aN.e, [0, -8]), add(aN.e, [14, -2]), 9, C.skinL, hs, sd + 84, { cap: .9 });                // thumb
   };
 }
 
@@ -317,7 +372,7 @@ export async function setup(canvas) {
     S.clear();
     for (let i = -4; i < 4; i++) { const fx = toW([X0 + i * 104 + 24, 0])[0], fy = GY + 8 + (i % 2 ? 12 : -4); if (fx > st.Xw - 40) continue; D_(S, [fx, fy], 40, 15, -.1, C.shadow, hex('#6a4a58'), 40 + i, { alpha: .5, hgt: .4 }); }
     const shA = .42 * (1 - .25 * st.w.walk);
-    K(S, [st.Xw + 40, GY + 10], [st.Xw - lerp(470, 330, st.w.kn), GY + 44], lerp(78, 110, st.w.kn), C.shadow, hex('#5d4560'), 30, { alpha: shA, hgt: .4, over: 1 });
+    S.push({ x: st.Xw + 20 - lerp(470, 330, st.w.kn) / 2, y: GY + 27, ang: Math.atan2(-34, lerp(470, 330, st.w.kn) + 40), len: lerp(470, 330, st.w.kn) + 60, wid: lerp(78, 110, st.w.kn), c: C.shadow, c2: hex('#5d4560'), seed: 30, type: BRUSH, alpha: shA, hgt: .4, taper: .45 });
     if (st.b.y > 700) { const sb = st.b; K(S, [sb.x + 40, sb.y + 26], [sb.x - 150, sb.y + 40], 22, C.shadow, hex('#5d4560'), 31, { alpha: .45, hgt: .4, over: 1 }); }
     E.drawNow(S.data(), o);
     // the bottle while it lies on the sand (before she lifts it / after she sets it down) sits behind her arms
@@ -345,7 +400,7 @@ export async function setup(canvas) {
     }
     // far hand's thumb over the paper edge, then the near arm in front of everything she holds
     S.clear();
-    if (t >= T_DOWN + .28) { const h = st.hF; D_(S, add(h, [7, -2]), 22, 14, .2, C.skinM, C.skinL, 350); E.drawNow(S.data(), o); }
+    if (t >= T_DOWN + .28) { const h = st.hF; S.push({ x: h[0] + 7, y: h[1] - 2, ang: .2, len: 22, wid: 14, c: C.skinM, c2: mixc(C.skinM, C.skinL, .5), seed: 350, type: BRUSH, alpha: 1, hgt: 1 }); E.drawNow(S.data(), o); }
     S.clear(); nearArm();
     E.drawNow(S.data(), { ...o, M: MW });
     captions(t);

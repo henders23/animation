@@ -107,13 +107,14 @@ def horn(v=1.0):
 MAKE = {'splash': splash, 'whoosh': lambda v=1.0: sfx.whoosh(.45, v), 'thunder': thunder, 'click': lambda v=1.0: sfx.click(1.0, v),
         'chime': chime, 'thump': lambda v=1.0: sfx.thump(v), 'paper': paper, 'blip': blip, 'ding': chime, 'pop': lambda v=1.0: sfx.pop(v), 'rumble': lambda v=1.0: sfx.rumble(1.6, v), 'horn': horn}
 GAIN = {'splash': .55, 'whoosh': .4, 'thunder': .9, 'click': .35, 'chime': .35, 'thump': .5, 'paper': .45, 'blip': .3, 'ding': .35, 'pop': .4, 'rumble': .6, 'horn': .35}
+MUTED = {'chime', 'ding', 'blip', 'click', 'pop', 'thunder'}   # removed on request: no dings, no lightning crack
 n_ev = 0
 for s in TL['scenes']:
     p = os.path.join(HERE, 'scenes', s['id'], 'events.json')
     if not os.path.exists(p): continue
     for e in json.load(open(p)).get('ev', []):
         ty = str(e.get('type', '')).lower()
-        if ty not in MAKE: continue
+        if ty not in MAKE or ty in MUTED: continue
         x = MAKE[ty](); at = starts[s['id']] + float(e['t'])
         if at + len(x) / SR > DUR: continue
         pan = float(rng.uniform(-.25, .25))

@@ -5,7 +5,9 @@ const W = 1920, H = 1080, DUR = 228 / 24;
 const cv = document.getElementById('c'), g = cv.getContext('2d');
 const INK = '#17120f', PAPER = '#efe5cf', RED = '#c8261c';
 const PL = { x0: 70, y0: 46, x1: 1850, y1: 902 };          // plate (image) area inside the paper margin
-const ZMAX = 3.0, LW = 300 / ZMAX;                          // bottle length in world units
+const ZMAX = 3.0, LW = 300 / ZMAX;                          // bottle length in world units (close-up)
+const ZWIDE = 1.2, BWIDE = 1.36;                            // wide shot: camera zoom, and how much the bottle is enlarged (hieratic scale) → ≈163 px
+const WCX = 1010, WCY = 640;                                // wide-shot camera centre (world)
 const TL = 134 / 24;                                        // lightning strike
 const D25 = -25 * Math.PI / 180;
 const q2 = t => Math.floor(t * 12 + 1e-6) / 12;             // on twos
@@ -263,7 +265,7 @@ function bottlePath(L) {
   g.lineTo(-.5 * L + r, b); g.quadraticCurveTo(-.5 * L, b, -.5 * L, b - r); g.lineTo(-.5 * L, -b + r); g.quadraticCurveTo(-.5 * L, -b, -.5 * L + r, -b);
   g.closePath();
 }
-function drawBottle(L) {                                      // local frame: +x base → cork, −y is the upper side
+function drawBottle(L, k = 0) {                                      // local frame: +x base → cork, −y is the upper side
   const wf = WF; WF = 1;
   g.lineJoin = 'round';
   g.fillStyle = '#fff'; g.fillRect(.44 * L, -.045 * L, .06 * L, .09 * L);                     // cork, carved white
@@ -271,7 +273,7 @@ function drawBottle(L) {                                      // local frame: +x
   g.fillStyle = '#000'; g.fillRect(.435 * L, -.07 * L, .09 * L, .14 * L);
   g.fillStyle = '#fff'; g.beginPath(); g.moveTo(.445 * L, -.043 * L); g.lineTo(.497 * L, -.04 * L); g.lineTo(.5 * L, .036 * L); g.lineTo(.445 * L, .043 * L); g.closePath(); g.fill();
   g.fillStyle = '#000'; line(.462 * L, -.04 * L, .466 * L, .04 * L, .008 * L, 1, .9); line(.482 * L, -.03 * L, .484 * L, .04 * L, .007 * L, 2, .9);
-  bottlePath(L); g.strokeStyle = '#fff'; g.lineWidth = .05 * L; g.stroke(); g.fillStyle = '#000'; g.fill();   // the knife halo: glass as a white contour
+  bottlePath(L); g.strokeStyle = '#fff'; g.lineWidth = lerp(.05, .066, k) * L; g.stroke(); g.fillStyle = '#000'; g.fill();   // the knife halo: glass as a white contour
   // the rolled note: carved white, a black spiral at the open end, grazing hatch below
   g.fillStyle = '#fff';
   g.beginPath(); const n0 = -.38 * L, n1 = .02 * L, hw = .075 * L;
@@ -288,8 +290,9 @@ function drawBottle(L) {                                      // local frame: +x
   line(-.3 * L, .118 * L, -.02 * L, .118 * L, .009 * L, 23, .4);
   WF = wf;
 }
-function drawThread(L) {                                      // the one colour plate: printed on the carved white of the note
+function drawThread(L, k = 0) {                                      // the one colour plate: printed on the carved white of the note
   const x = -.18 * L, hw = .075 * L;
+  g.translate(x, 0); g.scale(1 + .45 * k, 1); g.translate(-x, 0);          // a broader band in the wide shot so the red still prints
   g.fillStyle = RED;
   g.beginPath(); g.moveTo(x - .027 * L, -hw * 1.03); g.quadraticCurveTo(x - .004 * L, 0, x - .025 * L, hw * 1.03); g.lineTo(x + .025 * L, hw * 1.03); g.quadraticCurveTo(x + .046 * L, 0, x + .023 * L, -hw * 1.03); g.closePath(); g.fill();
   g.beginPath(); g.arc(x + .004 * L, -hw * .98, .019 * L, 0, TAU); g.fill();                    // the knot
@@ -304,23 +307,24 @@ let TC = 7.5; { let best = 1e9; for (let t = 6.6; t < 8.4; t += 1 / 24) { const 
 const YC = surf(HERO, bottleX(TC), q2(TC)), AC = surfAng(bottleX(TC), q2(TC)) * .75 - .2;
 function bottleState(t) {
   const tt = q2(t), mA = 1 - eio(seg(t, .125, 1.4)), mB = eio(seg(t, 8.25, DUR - .125)), m = Math.max(mA, mB);
+  const k = 1 - m, L = LW * lerp(1, BWIDE, k);                          // the protagonist is cut larger than life in the wide shot
   let x, y, a;
   if (t < TC) {
-    x = bottleX(t); y = surf(HERO, x, tt) - LW * .1;
+    x = bottleX(t); y = surf(HERO, x, tt) - L * .1;
     a = clamp(surfAng(x, tt) * .75, -1, .9) - .2 + .1 * Math.sin(tt * 3.1);
-    y -= LW * .1 * mA; a = lerp(a, D25, mA);
+    y -= L * .1 * mA; a = lerp(a, D25, mA);
   } else {
     const s = t - TC;
     x = bottleX(TC) - 9 * s - 60 * (1 - Math.exp(-s * 1.4));
-    y = YC - LW * .1 - 250 * (1 - Math.exp(-s * 2.5)) - 14 * s;       // flung: full speed in the first frame, then it hangs
+    y = YC - L * .1 - 250 * (1 - Math.exp(-s * 2.5)) - 14 * s;       // flung: full speed in the first frame, then it hangs
     a = lerp(AC, D25 - TAU, eo(seg(t, TC, 9.1)));
   }
-  return { x, y, a, m, air: t >= TC };
+  return { x, y, a, m, k, L, air: t >= TC };
 }
 function camera(t, B) {
-  const Z = Math.exp(Math.log(ZMAX) * B.m);
-  const wide = [960, 540 + 26 * Math.sin(t * .9)];                      // the camera heaves with the sea
-  const sx = lerp(B.x - wide[0] + 960, 960, B.m), sy = lerp(B.y - wide[1] + 540, 560, B.m);
+  const Z = Math.exp(lerp(Math.log(ZWIDE), Math.log(ZMAX), B.m));
+  const wide = [WCX, WCY - 96 * eio(seg(t, 6.2, 8.1)) + 16 * Math.sin(t * .9)];   // tilts up to follow the fling                      // the camera heaves with the sea
+  const sx = lerp(960 + (B.x - wide[0]) * ZWIDE, 960, B.m), sy = lerp(540 + (B.y - wide[1]) * ZWIDE, 560, B.m);
   const k = 1 - B.m;
   const roll = k * (.045 * Math.sin(t * 1.55 + .4) + .022 * Math.sin(t * 2.9 + 1));
   const s = t - TL, sh = s >= 0 && s < .9 ? k * 22 * Math.exp(-s * 4.5) : 0, fr = Math.round(t * 24);
@@ -404,9 +408,22 @@ function render(t) {
   }
   // the bottle, and the water torn round it
   g.save(); g.translate(B.x, B.y); g.rotate(B.a);
-  if (!B.air) { g.fillStyle = '#fff'; for (let i = 0; i < 5; i++) { const h = hash(i * 2.3 + Math.floor(tt * 12) * .71); line(-LW * (.72 - i * .05), LW * (.2 + i * .045), -LW * (.2 + h * .2) + i * LW * .1, LW * (.25 + i * .04), LW * .035 / WF, i, .4); } }
-  if (B.air) { g.fillStyle = '#000'; g.beginPath(); for (let i = 0; i < 26; i++) { const b = i / 26 * TAU, rr = 1 + .16 * (hash(i * 3.7) - .5); const px = Math.cos(b) * LW * .74 * rr, py = Math.sin(b) * LW * .4 * rr; i ? g.lineTo(px, py) : g.moveTo(px, py); } g.closePath(); g.fill(); }   // uncut wood kept round the figure
-  drawBottle(LW); g.restore();
+  { // uncut wood kept round the figure (clear water), ringed by a glory of short knife cuts so it never drowns in the wave carving
+    const BL = B.L, e = B.air ? 1 : B.k, gr = B.air ? 1 : ss(clamp(B.k * 4)), rx = BL * lerp(.6, .74, e) * gr, ry = BL * lerp(.24, .4, e) * gr;   // grows out of nothing after the match pose
+    g.fillStyle = '#000'; g.beginPath();
+    for (let i = 0; i < 26; i++) { const b = i / 26 * TAU, rr = 1 + .16 * (hash(i * 3.7) - .5); const px = Math.cos(b) * rx * rr, py = Math.sin(b) * ry * rr; i ? g.lineTo(px, py) : g.moveTo(px, py); }
+    g.closePath(); g.fill();
+    if (B.k > .02) { g.fillStyle = '#fff'; const wf = WF; WF = 1;
+      for (let i = 0; i < 30; i++) {
+        const b = (i + .5) / 30 * TAU, h = hash(i * 5.3 + 1.7), c = Math.cos(b), sn = Math.sin(b);
+        if (!B.air && sn > .35) continue;                                  // afloat: the water side stays dark, the wake is cut there instead
+        const r0 = 1.07 + .05 * h, r1 = r0 + (.1 + .16 * hash(i * 2.9 + 4)) * B.k;
+        line(c * rx * r1, sn * ry * r1 * 1.12, c * rx * r0, sn * ry * r0, BL * .034 * B.k, i + 40, .35);
+      }
+      WF = wf; }
+    if (!B.air) { g.fillStyle = '#fff'; for (let i = 0; i < 5; i++) { const h = hash(i * 2.3 + Math.floor(tt * 12) * .71); line(-BL * (.72 - i * .05), BL * (.2 + i * .045), -BL * (.2 + h * .2) + i * BL * .1, BL * (.25 + i * .04), BL * .035 / WF, i, .4); } }
+    drawBottle(BL, B.k); }
+  g.restore();
   drawRain(t, F, true);
   g.restore();
   // the negative impression of the flash
@@ -417,7 +434,7 @@ function render(t) {
   // colour plate (two frames of misregistration: a new impression)
   { const fr = Math.round(t * 24), mis = fr < 2 ? [3, -2] : [.8, -.6];
     g.save(); g.beginPath(); g.rect(PL.x0, PL.y0, PL.x1 - PL.x0, PL.y1 - PL.y0); g.clip(); g.translate(mis[0], mis[1]); applyCam(cam); g.translate(B.x, B.y); g.rotate(B.a);
-    g.globalCompositeOperation = 'multiply'; drawThread(LW); g.restore(); g.globalCompositeOperation = 'source-over'; }
+    g.globalCompositeOperation = 'multiply'; drawThread(B.L, B.k); g.restore(); g.globalCompositeOperation = 'source-over'; }
   g.drawImage(inkTex, 0, 0);
   g.drawImage(paper, 0, 0);
   drawCaption(t);

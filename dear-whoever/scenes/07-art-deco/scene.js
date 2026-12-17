@@ -294,7 +294,7 @@ function drawCaption(t) {
   for (const [a, b, s] of CAPS) {
     if (t < a - 1e-6 || t >= b) continue;
     const op = Math.min(eo(seg(t, a, a + .32)), 1 - seg(t, b - .14, b)), ta = Math.min(seg(t, a + .14, a + .36), 1 - seg(t, b - .14, b - .04));
-    g.font = FONT; const tw = g.measureText(s).width, hw = (tw / 2 + 74) * op, cy = 170, hh = 43;
+    g.font = FONT; const tw = g.measureText(s).width, hw = (tw / 2 + 74) * op, cy = 92, hh = 43;
     if (hw < 3) continue;
     const st = Math.min(16, hw * .2);
     const bar = () => { g.beginPath(); g.moveTo(AX - hw + 2 * st, cy - hh); g.lineTo(AX + hw - 2 * st, cy - hh); g.lineTo(AX + hw - 2 * st, cy - hh + 13); g.lineTo(AX + hw - st, cy - hh + 13); g.lineTo(AX + hw - st, cy - hh + 26); g.lineTo(AX + hw, cy - hh + 26); g.lineTo(AX + hw, cy + hh - 26); g.lineTo(AX + hw - st, cy + hh - 26); g.lineTo(AX + hw - st, cy + hh - 13); g.lineTo(AX + hw - 2 * st, cy + hh - 13); g.lineTo(AX + hw - 2 * st, cy + hh);
@@ -305,7 +305,7 @@ function drawCaption(t) {
     if (ta > 0) { g.save(); bar(); g.clip(); g.globalAlpha = ta; g.fillStyle = C.ivory; g.font = FONT; g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.fillText(s, AX, cy + 17 + 8 * (1 - eo(ta))); g.restore(); }
   }
 }
-window.TEXTS = t => CAPS.filter(c => t >= c[0] && t < c[1]).map(c => ({ id: 'cap' + c[0], text: c[2], x0: 300, y0: 127, x1: 1620, y1: 213 }));
+window.TEXTS = t => CAPS.filter(c => t >= c[0] && t < c[1]).map(c => ({ id: 'cap' + c[0], text: c[2], x0: 300, y0: 49, x1: 1620, y1: 135 }));
 
 // ---------------------------------------------------------------- vignette (cached)
 const vig = document.createElement('canvas'); vig.width = W; vig.height = H;

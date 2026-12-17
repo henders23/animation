@@ -386,20 +386,20 @@ function drawHerons(t) {
 
 // ------------------------------------------------------------------ inscription (screen space)
 const CAPS = [{ t0: .3, t1: 5.5, text: 'I slipped down a river of ink and silence' }, { t0: 5.5, t1: DUR - .3, text: 'Where paper herons fly' }];
-const CAP_X = 236, CAP_Y = 958, CAP_F = 'italic 500 62px Cormorant';
+const CAP_X = 170, CAP_Y = 962, CAP_F = 'italic 600 72px Cormorant';
 function drawCaption(t) {
   X.setTransform(1, 0, 0, 1, 0, 0); X.globalCompositeOperation = 'multiply';
   for (const c of CAPS) {
     if (t < c.t0 || t >= c.t1) continue;
     const a = seg(t, c.t0, c.t0 + .3), out = c.t1 > 9 ? 1 - seg(t, c.t1 - .25, c.t1) : 1, wetK = 1 - seg(t, c.t0, c.t0 + .55);
-    X.globalAlpha = a * out * (.9 + .1 * wetK);
+    X.globalAlpha = a * out;
     if (wetK > 0.02) X.filter = `blur(${(wetK * wetK * 5).toFixed(2)}px)`;
     X.font = CAP_F; X.textBaseline = 'alphabetic'; X.textAlign = 'left'; X.fillStyle = `rgb(${INK})`; X.fillText(c.text, CAP_X, CAP_Y);
-    X.fillStyle = `rgb(${RED})`; X.save(); X.translate(CAP_X - 30, CAP_Y - 20); X.rotate(-.05); X.fillRect(-7.5, -7.5, 15, 15); X.restore();
+    X.fillStyle = `rgb(${RED})`; X.save(); X.translate(CAP_X - 36, CAP_Y - 26); X.rotate(-.05); X.fillRect(-9.5, -9.5, 19, 19); X.restore();
     X.filter = 'none'; X.globalAlpha = 1;
   }
 }
-window.TEXTS = t => CAPS.filter(c => t >= c.t0 && t < c.t1).map(c => ({ id: 'cap' + CAPS.indexOf(c), text: c.text, x0: CAP_X - 40, y0: CAP_Y - 50, x1: CAP_X + c.w, y1: CAP_Y + 18 }));
+window.TEXTS = t => CAPS.filter(c => t >= c.t0 && t < c.t1).map(c => ({ id: 'cap' + CAPS.indexOf(c), text: c.text, x0: CAP_X - 50, y0: CAP_Y - 64, x1: CAP_X + c.w, y1: CAP_Y + 18 }));
 
 // ------------------------------------------------------------------ frame
 function render(t) {

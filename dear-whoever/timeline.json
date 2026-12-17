@@ -1,25 +1,111 @@
 {
-  "fps": 24,
-  "song_offset": 4.0,
-  "scenes": [
-    {"id": "01-crayon",        "frames": 305, "style": "Crayon picture book"},
-    {"id": "02-ukiyoe",        "frames": 235, "style": "Ukiyo-e woodblock"},
-    {"id": "03-ink-wash",      "frames": 242, "style": "Chinese ink wash"},
-    {"id": "04-shadow-puppet", "frames": 228, "style": "Shadow puppetry"},
-    {"id": "05-stained-glass", "frames": 209, "style": "Stained glass"},
-    {"id": "06-woodcut",       "frames": 228, "style": "Woodcut print"},
-    {"id": "07-art-deco",      "frames": 262, "style": "Art Deco"},
-    {"id": "08-rubber-hose",   "frames": 230, "q": "red=1", "style": "1930s rubber-hose cartoon"},
-    {"id": "09-blueprint",     "frames": 233, "style": "Blueprint"},
-    {"id": "10-pixel-rpg",     "frames": 115, "style": "16-bit pixel RPG"},
-    {"id": "11-ascii-crt",     "frames": 209, "style": "ASCII / CRT terminal"},
-    {"id": "12-dataviz",       "frames": 226, "style": "Data storytelling"},
-    {"id": "13-impasto",       "frames": 384, "style": "Impasto oil painting"},
-    {"id": "14-finale",        "frames": 168, "style": "Crayon + everything"}
-  ],
-  "voice": {
-    "girl": [{"src": [0.15, 1.85], "at": 3.1}, {"src": [3.30, 4.60], "at": 6.2}],
-    "gran": [{"src": [0.15, 1.90], "at": 122.0}, {"src": [3.22, 4.45], "at": 124.6},
-             {"src": [6.20, 7.05], "at": 127.1}, {"src": [7.20, 9.30], "at": 128.05}]
+ "fps": 24,
+ "song_offset": 4.0,
+ "scenes": [
+  {
+   "id": "01-crayon",
+   "frames": 305,
+   "style": "Crayon picture book"
+  },
+  {
+   "id": "02-ukiyoe",
+   "frames": 235,
+   "style": "Ukiyo-e woodblock"
+  },
+  {
+   "id": "03-ink-wash",
+   "frames": 242,
+   "style": "Chinese ink wash"
+  },
+  {
+   "id": "04-shadow-puppet",
+   "frames": 228,
+   "style": "Shadow puppetry"
+  },
+  {
+   "id": "05-stained-glass",
+   "frames": 209,
+   "style": "Stained glass"
+  },
+  {
+   "id": "06-woodcut",
+   "frames": 228,
+   "style": "Woodcut print"
+  },
+  {
+   "id": "07-art-deco",
+   "frames": 262,
+   "style": "Art Deco"
+  },
+  {
+   "id": "08-rubber-hose",
+   "frames": 230,
+   "q": "red=1",
+   "style": "1930s rubber-hose cartoon"
+  },
+  {
+   "id": "09-blueprint",
+   "frames": 233,
+   "style": "Blueprint"
+  },
+  {
+   "id": "10-pixel-rpg",
+   "frames": 115,
+   "style": "16-bit pixel RPG"
+  },
+  {
+   "id": "11-ascii-crt",
+   "frames": 209,
+   "style": "ASCII / CRT terminal"
+  },
+  {
+   "id": "12-dataviz",
+   "frames": 226,
+   "style": "Data storytelling"
+  },
+  {
+   "id": "13-impasto",
+   "frames": 384,
+   "style": "Impasto oil painting"
+  },
+  {
+   "id": "14-finale",
+   "frames": 168,
+   "style": "Crayon + everything"
   }
+ ],
+ "voice": {
+  "girl": [
+   {
+    "src": [
+     0.15,
+     1.85
+    ],
+    "at": 3.1
+   },
+   {
+    "src": [
+     3.3,
+     4.6
+    ],
+    "at": 6.2
+   }
+  ],
+  "gran": [
+   {
+    "src": [
+     0.15,
+     1.9
+    ],
+    "at": 122.0
+   },
+   {
+    "src": [
+     3.22,
+     4.45
+    ],
+    "at": 124.6
+   }
+  ]
+ }
 }

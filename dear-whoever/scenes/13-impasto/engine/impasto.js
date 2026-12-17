@@ -104,7 +104,7 @@ void main(){
     float br2 = n2(vec2(v * W / 1.1 + seed * 5., us * L / 30.));
     float edge = hw * (.92 + (br - .5) * .18);
     cov = clamp((edge - dist) / aa + .5, 0., 1.);
-    float dry = smoothstep(.55, 1.02, us) * (.6 + h1(seed) * .5);
+    float dry = smoothstep(.55, 1.02, us) * (.6 + h1(seed) * .5) * uRun;   // run 0: a fully loaded brush (figure work)
     cov *= step(dry, br * .8 + br2 * .3);
     mixT = smoothstep(.3, .8, br) * .8;
     h = .45 + (br - .5) * .45 + (br2 - .5) * .2 + (1. - smoothstep(0., .12, us)) * .25;
