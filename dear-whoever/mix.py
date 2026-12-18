@@ -129,7 +129,9 @@ m_db = rms_db(music[int((OFF + 50) * SR): int((OFF + 62) * SR)])      # first ch
 v_act = voice[np.abs(voice[:, 0]) > 1e-3]
 voice *= 10 ** ((m_db - 2.5 - rms_db(v_act)) / 20)                    # voice a touch above chorus level (music is ducked + sparse there)
 amb *= 10 ** ((m_db - 17 - rms_db(amb[int(1 * SR): int(8 * SR)])) / 20)
-mix = music * duck[:, None] + voice + amb * (0.6 + 0.4 * duck[:, None]) + fol * 10 ** ((m_db + 14) / 20) * 0.5
+SFX = os.environ.get('SFX') == '1'   # spot effects are off by default: the film is music, voice and the sea at each end
+mix = music * duck[:, None] + voice + amb * (0.6 + 0.4 * duck[:, None])   # sea at the start and finish stays
+if SFX: mix = mix + fol * 10 ** ((m_db + 14) / 20) * 0.5
 mix /= max(1.0, np.abs(mix).max() / 0.95)
 os.makedirs(os.path.join(HERE, 'out'), exist_ok=True)
 sf.write(os.path.join(HERE, 'out', 'mix.wav'), mix, SR, subtype='PCM_24')
