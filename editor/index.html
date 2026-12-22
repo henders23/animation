@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Animation editor</title>
+<link rel="stylesheet" href="/editor/editor.css">
+</head>
+<body>
+<header class="top">
+  <h1 id="title">Loading…</h1>
+  <p id="meta" class="meta"></p>
+</header>
+<main class="work">
+  <section class="viewer" id="viewer" aria-label="Preview">
+    <div class="stage" id="stage">
+      <div class="veil" id="veil">Loading scene…</div>
+    </div>
+  </section>
+  <aside class="card" id="card" aria-label="Storyboard card"></aside>
+</main>
+<section class="transport" aria-label="Playback">
+  <button id="prev" class="btn" aria-label="Previous scene" title="Previous scene (↑)">⏮</button>
+  <button id="play" class="btn primary" aria-label="Play" title="Play / pause (Space)">▶</button>
+  <button id="next" class="btn" aria-label="Next scene" title="Next scene (↓)">⏭</button>
+  <output id="tc" class="tc" aria-label="Timecode">0:00:00</output>
+  <span id="frameno" class="dim"></span>
+  <span class="grow"></span>
+  <span id="status" class="dim" role="status"></span>
+  <button id="mute" class="btn" aria-pressed="false" title="Mute (M)">Sound on</button>
+</section>
+<section class="timeline" id="timeline" aria-label="Timeline">
+  <div class="labels" aria-hidden="true"><span></span><span>Scenes</span><span>Music</span><span>Voice</span><span>Sea</span></div>
+  <div class="lanes" id="lanes" tabindex="0" role="slider" aria-label="Playhead" aria-valuemin="0">
+    <div class="ruler" id="ruler"></div>
+    <div class="lane scenes" id="laneScenes"></div>
+    <div class="lane" id="laneMusic"></div>
+    <div class="lane" id="laneVoice"></div>
+    <div class="lane" id="laneSea"><svg id="seaSvg" preserveAspectRatio="none"></svg></div>
+    <div class="playhead" id="playhead"></div>
+  </div>
+</section>
+<script type="module" src="/editor/editor.js"></script>
+</body>
+</html>

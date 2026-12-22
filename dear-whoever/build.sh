@@ -7,13 +7,13 @@ LIB=${LIB:-/home/user/henders23/film-styles}
 export LIB
 [ -f "$LIB/core/render/video.mjs" ] || { echo "set LIB to the film-styles library folder"; exit 1; }
 PY="$LIB/.venv/bin/python"
-ALL=$("$PY" -c "import json;print(' '.join(s['id'] for s in json.load(open('$HERE/timeline.json'))['scenes']))")
+ALL=$("$PY" -c "import json;print(' '.join(s['id'] for s in json.load(open('$HERE/project.json'))['scenes']))")
 WANT=${*:-$ALL}
 mkdir -p "$HERE/out/seg"
 cd "$LIB"
 for id in $WANT; do
   echo "== $id"
-  Q=$("$PY" -c "import json;print(next(s.get('q','') for s in json.load(open('$HERE/timeline.json'))['scenes'] if s['id']=='$id'))")
+  Q=$("$PY" -c "import json;print(next(s.get('q','') for s in json.load(open('$HERE/project.json'))['scenes'] if s['id']=='$id'))")
   node core/render/events.mjs "$HERE/scenes/$id" ${Q:+--q "$Q"}
   rm -f "$HERE/out/seg/$id.mp4"
   node core/render/video.mjs "$HERE/scenes/$id" --fps 24 --workers ${WORKERS:-4} --out "$HERE/out/seg/$id.mp4" ${Q:+--q "$Q"}

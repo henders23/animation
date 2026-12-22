@@ -1,0 +1,312 @@
+{
+ "version": 1,
+ "title": "Dear Whoever",
+ "fps": 24,
+ "size": [
+  1920,
+  1080
+ ],
+ "shared": {
+  "rules": [
+   "Every cut is a match cut on the bottle: at the first and last frame of a scene it sits at (960, 560), 300 px long, tilted 25° with the cork to the upper right.",
+   "Red is the recurring colour: the thread round the note and the girl's scarf.",
+   "Each scene shows its sung lines as captions lettered in its own style."
+  ]
+ },
+ "scenes": [
+  {
+   "id": "01-crayon",
+   "src": "scenes/01-crayon",
+   "style": "Crayon picture book",
+   "frames": 305,
+   "thumb": "scenes/01-crayon/thumb.jpg",
+   "card": {
+    "action": "1966. A girl in a red scarf writes a note in crayon, rolls it into a bottle and throws it into the sea.",
+    "captions": []
+   }
+  },
+  {
+   "id": "02-ukiyoe",
+   "src": "scenes/02-ukiyoe",
+   "style": "Ukiyo-e woodblock",
+   "frames": 235,
+   "thumb": "scenes/02-ukiyoe/thumb.jpg",
+   "card": {
+    "action": "The bottle climbs a great woodblock wave and is thrown from its crest.",
+    "captions": [
+     "I rode a wave as tall as a mountain",
+     "Under a woodblock sky"
+    ]
+   }
+  },
+  {
+   "id": "03-ink-wash",
+   "src": "scenes/03-ink-wash",
+   "style": "Chinese ink wash",
+   "frames": 242,
+   "thumb": "scenes/03-ink-wash/thumb.jpg",
+   "card": {
+    "action": "It drifts down a quiet ink river past misted peaks; two herons lift from the reeds.",
+    "captions": [
+     "I slipped down a river of ink and silence",
+     "Where paper herons fly"
+    ]
+   }
+  },
+  {
+   "id": "04-shadow-puppet",
+   "src": "scenes/04-shadow-puppet",
+   "style": "Shadow puppetry",
+   "frames": 228,
+   "thumb": "scenes/04-shadow-puppet/thumb.jpg",
+   "card": {
+    "action": "Behind a lantern screen a jointed dragon puppet coils around the bottle and lets it go.",
+    "captions": [
+     "I danced with a shadow behind a lantern",
+     "A dragon made of light"
+    ]
+   }
+  },
+  {
+   "id": "05-stained-glass",
+   "src": "scenes/05-stained-glass",
+   "style": "Stained glass",
+   "frames": 209,
+   "thumb": "scenes/05-stained-glass/thumb.jpg",
+   "card": {
+    "action": "It sinks through leaded blue glass to a drowned cathedral and settles in the rose window.",
+    "captions": [
+     "I sank through a window of coloured glass",
+     "A cathedral in the tide"
+    ]
+   }
+  },
+  {
+   "id": "06-woodcut",
+   "src": "scenes/06-woodcut",
+   "style": "Woodcut print",
+   "frames": 228,
+   "thumb": "scenes/06-woodcut/thumb.jpg",
+   "card": {
+    "action": "A storm in black and cream: the bottle is flung past a sailing ship under lightning.",
+    "captions": [
+     "Oh, dear whoever, you asked me what the world is like",
+     "It’s every colour, every line"
+    ]
+   }
+  },
+  {
+   "id": "07-art-deco",
+   "src": "scenes/07-art-deco",
+   "style": "Art Deco",
+   "frames": 262,
+   "thumb": "scenes/07-art-deco/thumb.jpg",
+   "card": {
+    "action": "An ocean liner glides past a gilded skyline at sunrise; the bottle rides its wake.",
+    "captions": [
+     "It’s bigger than a letter, wider than a lifetime",
+     "And I’m still on my way"
+    ]
+   }
+  },
+  {
+   "id": "08-rubber-hose",
+   "src": "scenes/08-rubber-hose",
+   "style": "1930s rubber-hose cartoon",
+   "frames": 230,
+   "q": "red=1",
+   "thumb": "scenes/08-rubber-hose/thumb.jpg",
+   "card": {
+    "action": "A 1930s cartoon sailor fishes the bottle out, tips his hat and tosses it back.",
+    "captions": [
+     "A sailor made of ink and rubber",
+     "Tipped his hat to me"
+    ]
+   }
+  },
+  {
+   "id": "09-blueprint",
+   "src": "scenes/09-blueprint",
+   "style": "Blueprint",
+   "frames": 233,
+   "thumb": "scenes/09-blueprint/thumb.jpg",
+   "card": {
+    "action": "An engineer's drawing measures the bottle and launches it from a spring apparatus.",
+    "captions": [
+     "An engineer drew all my angles",
+     "And set me back to sea"
+    ]
+   }
+  },
+  {
+   "id": "10-pixel-rpg",
+   "src": "scenes/10-pixel-rpg",
+   "style": "16-bit pixel RPG",
+   "frames": 115,
+   "thumb": "scenes/10-pixel-rpg/thumb.jpg",
+   "card": {
+    "action": "A 16-bit hero wades in, rescues the bottle from the surf and throws it onward.",
+    "captions": [
+     "A hero made of little squares",
+     "Saved me from the foam"
+    ]
+   }
+  },
+  {
+   "id": "11-ascii-crt",
+   "src": "scenes/11-ascii-crt",
+   "style": "ASCII / CRT terminal",
+   "frames": 209,
+   "thumb": "scenes/11-ascii-crt/thumb.jpg",
+   "card": {
+    "action": "A weather buoy's green terminal detects the bottle and logs that it is nearly home.",
+    "captions": [
+     "A green machine that hummed in numbers",
+     "Whispered: nearly home"
+    ]
+   }
+  },
+  {
+   "id": "12-dataviz",
+   "src": "scenes/12-dataviz",
+   "style": "Data storytelling",
+   "frames": 226,
+   "thumb": "scenes/12-dataviz/thumb.jpg",
+   "card": {
+    "action": "A chart traces the sixty-year drift around the world and lands on the beach it left.",
+    "captions": [
+     "Oh, dear whoever, you asked me what the world is like",
+     "It took me sixty years to say"
+    ]
+   }
+  },
+  {
+   "id": "13-impasto",
+   "src": "scenes/13-impasto",
+   "style": "Impasto oil painting",
+   "frames": 384,
+   "thumb": "scenes/13-impasto/thumb.jpg",
+   "card": {
+    "action": "2026, in thick oil paint. An old woman in the red scarf finds the bottle and reads her own note.",
+    "captions": [
+     "It’s bigger than a letter, wider than a lifetime",
+     "And it brought me back to you"
+    ]
+   }
+  },
+  {
+   "id": "14-finale",
+   "src": "scenes/14-finale",
+   "style": "Crayon + everything",
+   "frames": 168,
+   "thumb": "scenes/14-finale/thumb.jpg",
+   "card": {
+    "action": "The note fills the frame; a picture from each style is taped beneath it and “Like this.” is written in red.",
+    "captions": []
+   }
+  }
+ ],
+ "audio": {
+  "music": [
+   {
+    "id": "song",
+    "label": "Song",
+    "src": "audio/song.wav",
+    "in": 0,
+    "out": 122.72,
+    "at": 4.0,
+    "gain": 1.0,
+    "fade": [
+     0.02,
+     1.2
+    ]
+   },
+   {
+    "id": "reprise",
+    "label": "Intro reprise",
+    "src": "audio/song.wav",
+    "in": 0,
+    "out": 8.9,
+    "at": 124.32,
+    "gain": 0.9,
+    "fade": [
+     1.6,
+     3.2
+    ]
+   }
+  ],
+  "voices": [
+   {
+    "id": "girl",
+    "label": "Girl",
+    "src": "audio/girl.wav",
+    "clips": [
+     {
+      "in": 0.15,
+      "out": 1.85,
+      "at": 3.1
+     },
+     {
+      "in": 3.3,
+      "out": 4.6,
+      "at": 6.2
+     }
+    ]
+   },
+   {
+    "id": "gran",
+    "label": "Old woman",
+    "src": "audio/gran.wav",
+    "clips": [
+     {
+      "in": 0.15,
+      "out": 1.9,
+      "at": 122.0
+     },
+     {
+      "in": 3.22,
+      "out": 4.45,
+      "at": 124.6
+     }
+    ]
+   }
+  ],
+  "duck": 0.45,
+  "sea": {
+   "points": [
+    [
+     0,
+     0
+    ],
+    [
+     0.8,
+     1.0
+    ],
+    [
+     9.0,
+     0.8
+    ],
+    [
+     14.2083,
+     0
+    ],
+    [
+     112.4167,
+     0
+    ],
+    [
+     115.4167,
+     0.55
+    ],
+    [
+     133.4167,
+     0.8
+    ],
+    [
+     136.4167,
+     0
+    ]
+   ]
+  }
+ }
+}

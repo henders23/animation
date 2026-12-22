@@ -7,8 +7,9 @@ sys.path.insert(0, os.path.join(LIB, 'core', 'audio'))
 import sfx
 from sfx import SR, bp, lp, hp, noise, add, compress, limit, t_
 
-TL = json.load(open(os.path.join(HERE, 'timeline.json')))
-FPS = TL['fps']; OFF = TL['song_offset']
+TL = json.load(open(os.path.join(HERE, 'project.json')))   # the one project file; the editor reads it too
+AU = TL['audio']
+FPS = TL['fps']; OFF = AU['music'][0]['at']
 starts, f = {}, 0
 for s in TL['scenes']:
     starts[s['id']] = f / FPS; f += s['frames']
@@ -17,7 +18,7 @@ N = int(round(DUR * SR))
 rng = np.random.default_rng(7)
 
 def load(name):
-    x, sr = sf.read(os.path.join(HERE, 'audio', name), always_2d=True)
+    x, sr = sf.read(os.path.join(HERE, name), always_2d=True)
     assert sr == SR, sr
     return x.astype(np.float64)
 
@@ -35,21 +36,18 @@ def rms_db(x):
     return 20 * np.log10(np.sqrt(np.mean(x ** 2)) + 1e-12)
 
 # ---------- music ----------
-song = load('song.wav')
 music = np.zeros((N, 2))
-put(music, fade(song, 0.02, 1.2), OFF)
-# reprise of the solo-guitar intro under the finale, so the ending is not bare
-rep_at = OFF + len(song) / SR - 2.4
-intro = fade(song[: int(8.9 * SR)], 1.6, 3.2)
-put(music, intro, rep_at, 0.9)
+for c in AU['music']:   # the song, then a reprise of its solo-guitar intro under the finale so the ending is not bare
+    x = load(c['src'])[int(c['in'] * SR): int(c['out'] * SR)]
+    put(music, fade(x, *c.get('fade', (0, 0))), c['at'], c.get('gain', 1.0))
 
 # ---------- voices ----------
 voice = np.zeros((N, 2))
 spans = []
-for who, gain_db in (('girl', 0.0), ('gran', 0.0)):
-    v = load(who + '.wav')
-    for seg in TL['voice'][who]:
-        a, b = seg['src']
+for vo in AU['voices']:
+    v = load(vo['src'])
+    for seg in vo['clips']:
+        a, b = seg['in'], seg['out']
         clip = fade(v[int(a * SR): int(b * SR)], 0.03, 0.08)
         put(voice, clip, seg['at']); spans.append((seg['at'], seg['at'] + (b - a)))
 vm = voice.mean(1)
@@ -74,13 +72,8 @@ def sea(d, seed):
     return out / np.abs(out).max()
 
 amb = np.zeros((N, 2))
-env = np.zeros(N)
-def ramp(t0, t1, v0, v1):
-    i0, i1 = int(t0 * SR), min(N, int(t1 * SR))
-    env[i0:i1] = np.linspace(v0, v1, i1 - i0)
-s2 = starts['02-ukiyoe']; s13 = starts['13-impasto']
-ramp(0, 0.8, 0, 1.0); ramp(0.8, 9.0, 1.0, 0.8); ramp(9.0, s2 + 1.5, 0.8, 0.0)
-ramp(s13 - 1.0, s13 + 2.0, 0.0, 0.55); ramp(s13 + 2.0, DUR - 3.0, 0.55, 0.8); ramp(DUR - 3.0, DUR, 0.8, 0.0)
+pts = AU['sea']['points']   # [seconds, level] pairs
+env = np.interp(np.arange(N) / SR, [p[0] for p in pts], [p[1] for p in pts])
 amb = sea(DUR, 3)[:N] * env[:, None]
 
 # ---------- foley from the scenes' EV lists ----------
@@ -110,7 +103,7 @@ GAIN = {'splash': .55, 'whoosh': .4, 'thunder': .9, 'click': .35, 'chime': .35, 
 MUTED = {'chime', 'ding', 'blip', 'click', 'pop', 'thunder'}   # removed on request: no dings, no lightning crack
 n_ev = 0
 for s in TL['scenes']:
-    p = os.path.join(HERE, 'scenes', s['id'], 'events.json')
+    p = os.path.join(HERE, s['src'], 'events.json')
     if not os.path.exists(p): continue
     for e in json.load(open(p)).get('ev', []):
         ty = str(e.get('type', '')).lower()
@@ -123,7 +116,7 @@ for s in TL['scenes']:
 # ---------- balance and duck ----------
 duck = np.ones(N)
 for a, b in spans:
-    i0, i1 = max(0, int((a - .25) * SR)), min(N, int((b + .35) * SR)); duck[i0:i1] = 0.45
+    i0, i1 = max(0, int((a - .25) * SR)), min(N, int((b + .35) * SR)); duck[i0:i1] = AU.get('duck', 0.45)
 k = int(.3 * SR); duck = np.convolve(duck, np.ones(k) / k, 'same')
 m_db = rms_db(music[int((OFF + 50) * SR): int((OFF + 62) * SR)])      # first chorus
 v_act = voice[np.abs(voice[:, 0]) > 1e-3]
