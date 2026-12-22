@@ -10,36 +10,86 @@
 <header class="top">
   <h1 id="title">Loading…</h1>
   <p id="meta" class="meta"></p>
+  <nav class="tabs" aria-label="Views">
+    <a id="tabStoryboard" href="#">Storyboard</a>
+    <a id="tabTimeline" href="#">Timeline</a>
+  </nav>
+  <span class="grow"></span>
+  <label class="dim" for="projectSel">Project</label>
+  <select id="projectSel" class="btn"></select>
+  <button id="newProject" class="btn">New project</button>
 </header>
-<main class="work">
-  <section class="viewer" id="viewer" aria-label="Preview">
-    <div class="stage" id="stage">
-      <div class="veil" id="veil">Loading scene…</div>
+
+<div id="viewStoryboard" class="view storyboard" hidden>
+  <div class="sbbar">
+    <label class="field grow2"><span>Title</span><input id="sbTitle" type="text" maxlength="120"></label>
+    <div class="field"><span>Film style</span><button id="sbStyle" class="btn stylebtn"></button></div>
+    <span class="grow"></span>
+    <span id="sbStatus" class="dim" role="status"></span>
+    <button id="sbUndo" class="btn" hidden>Undo delete</button>
+    <button id="sbAdd" class="btn primary">Add card</button>
+  </div>
+  <ol id="cards" class="cards" aria-label="Storyboard cards"></ol>
+  <section class="rules">
+    <h2>Rules shared by every scene</h2>
+    <p class="dim">One per line. These go to the AI with every card when a draft is made: recurring characters, colours, how shots join.</p>
+    <textarea id="sbRules" rows="4" aria-label="Rules shared by every scene"></textarea>
+  </section>
+</div>
+
+<div id="viewTimeline" class="view timelineview" hidden>
+  <main class="work">
+    <section class="viewer" id="viewer" aria-label="Preview">
+      <div class="stage" id="stage">
+        <div class="slate" id="slate"></div>
+        <div class="veil" id="veil">Loading scene…</div>
+      </div>
+    </section>
+    <aside class="card" id="card" aria-label="Storyboard card"></aside>
+  </main>
+  <section class="transport" aria-label="Playback">
+    <button id="prev" class="btn" aria-label="Previous scene" title="Previous scene (↑)">⏮</button>
+    <button id="play" class="btn primary" aria-label="Play" title="Play / pause (Space)">▶</button>
+    <button id="next" class="btn" aria-label="Next scene" title="Next scene (↓)">⏭</button>
+    <output id="tc" class="tc" aria-label="Timecode">0:00:00</output>
+    <span id="frameno" class="dim"></span>
+    <span class="grow"></span>
+    <span id="status" class="dim" role="status"></span>
+    <button id="mute" class="btn" aria-pressed="false" title="Mute (M)">Sound on</button>
+  </section>
+  <section class="timeline" id="timeline" aria-label="Timeline">
+    <div class="labels" aria-hidden="true"><span></span><span>Scenes</span><span>Music</span><span>Voice</span><span>Sea</span></div>
+    <div class="lanes" id="lanes" tabindex="0" role="slider" aria-label="Playhead" aria-valuemin="0">
+      <div class="ruler" id="ruler"></div>
+      <div class="lane scenes" id="laneScenes"></div>
+      <div class="lane" id="laneMusic"></div>
+      <div class="lane" id="laneVoice"></div>
+      <div class="lane" id="laneSea"><svg id="seaSvg" preserveAspectRatio="none"></svg></div>
+      <div class="playhead" id="playhead"></div>
     </div>
   </section>
-  <aside class="card" id="card" aria-label="Storyboard card"></aside>
-</main>
-<section class="transport" aria-label="Playback">
-  <button id="prev" class="btn" aria-label="Previous scene" title="Previous scene (↑)">⏮</button>
-  <button id="play" class="btn primary" aria-label="Play" title="Play / pause (Space)">▶</button>
-  <button id="next" class="btn" aria-label="Next scene" title="Next scene (↓)">⏭</button>
-  <output id="tc" class="tc" aria-label="Timecode">0:00:00</output>
-  <span id="frameno" class="dim"></span>
-  <span class="grow"></span>
-  <span id="status" class="dim" role="status"></span>
-  <button id="mute" class="btn" aria-pressed="false" title="Mute (M)">Sound on</button>
-</section>
-<section class="timeline" id="timeline" aria-label="Timeline">
-  <div class="labels" aria-hidden="true"><span></span><span>Scenes</span><span>Music</span><span>Voice</span><span>Sea</span></div>
-  <div class="lanes" id="lanes" tabindex="0" role="slider" aria-label="Playhead" aria-valuemin="0">
-    <div class="ruler" id="ruler"></div>
-    <div class="lane scenes" id="laneScenes"></div>
-    <div class="lane" id="laneMusic"></div>
-    <div class="lane" id="laneVoice"></div>
-    <div class="lane" id="laneSea"><svg id="seaSvg" preserveAspectRatio="none"></svg></div>
-    <div class="playhead" id="playhead"></div>
-  </div>
-</section>
-<script type="module" src="/editor/editor.js"></script>
+</div>
+
+<dialog id="styleDlg" class="dlg wide" aria-labelledby="styleDlgTitle">
+  <form method="dialog" class="dlghead">
+    <h2 id="styleDlgTitle">Choose a style</h2>
+    <input id="styleSearch" type="search" placeholder="Search styles" aria-label="Search styles">
+    <select id="styleCat" class="btn" aria-label="Category"></select>
+    <button class="btn" value="cancel">Close</button>
+  </form>
+  <p id="styleCount" class="dim" role="status"></p>
+  <div id="styleGrid" class="stylegrid"></div>
+</dialog>
+
+<dialog id="newDlg" class="dlg" aria-labelledby="newDlgTitle">
+  <form id="newForm" method="dialog">
+    <h2 id="newDlgTitle">New project</h2>
+    <label class="field"><span>Title</span><input id="newTitle" type="text" maxlength="120" required></label>
+    <div class="field"><span>Film style</span><button type="button" id="newStyle" class="btn stylebtn">Choose a style…</button></div>
+    <p id="newError" class="error" role="alert"></p>
+    <div class="dlgfoot"><button class="btn" value="cancel" formnovalidate>Cancel</button><button id="newCreate" class="btn primary" value="create">Create</button></div>
+  </form>
+</dialog>
+<script type="module" src="/editor/main.js"></script>
 </body>
 </html>

@@ -18,6 +18,7 @@
    "id": "01-crayon",
    "src": "scenes/01-crayon",
    "style": "Crayon picture book",
+   "styleSlug": "crayon-book",
    "frames": 305,
    "thumb": "scenes/01-crayon/thumb.jpg",
    "card": {
@@ -29,6 +30,7 @@
    "id": "02-ukiyoe",
    "src": "scenes/02-ukiyoe",
    "style": "Ukiyo-e woodblock",
+   "styleSlug": "ukiyoe",
    "frames": 235,
    "thumb": "scenes/02-ukiyoe/thumb.jpg",
    "card": {
@@ -43,6 +45,7 @@
    "id": "03-ink-wash",
    "src": "scenes/03-ink-wash",
    "style": "Chinese ink wash",
+   "styleSlug": "ink-wash",
    "frames": 242,
    "thumb": "scenes/03-ink-wash/thumb.jpg",
    "card": {
@@ -57,6 +60,7 @@
    "id": "04-shadow-puppet",
    "src": "scenes/04-shadow-puppet",
    "style": "Shadow puppetry",
+   "styleSlug": "shadow-puppet",
    "frames": 228,
    "thumb": "scenes/04-shadow-puppet/thumb.jpg",
    "card": {
@@ -71,6 +75,7 @@
    "id": "05-stained-glass",
    "src": "scenes/05-stained-glass",
    "style": "Stained glass",
+   "styleSlug": "stained-glass",
    "frames": 209,
    "thumb": "scenes/05-stained-glass/thumb.jpg",
    "card": {
@@ -85,6 +90,7 @@
    "id": "06-woodcut",
    "src": "scenes/06-woodcut",
    "style": "Woodcut print",
+   "styleSlug": "woodcut",
    "frames": 228,
    "thumb": "scenes/06-woodcut/thumb.jpg",
    "card": {
@@ -99,6 +105,7 @@
    "id": "07-art-deco",
    "src": "scenes/07-art-deco",
    "style": "Art Deco",
+   "styleSlug": "art-deco",
    "frames": 262,
    "thumb": "scenes/07-art-deco/thumb.jpg",
    "card": {
@@ -113,6 +120,7 @@
    "id": "08-rubber-hose",
    "src": "scenes/08-rubber-hose",
    "style": "1930s rubber-hose cartoon",
+   "styleSlug": "rubber-hose",
    "frames": 230,
    "q": "red=1",
    "thumb": "scenes/08-rubber-hose/thumb.jpg",
@@ -128,6 +136,7 @@
    "id": "09-blueprint",
    "src": "scenes/09-blueprint",
    "style": "Blueprint",
+   "styleSlug": "blueprint",
    "frames": 233,
    "thumb": "scenes/09-blueprint/thumb.jpg",
    "card": {
@@ -142,6 +151,7 @@
    "id": "10-pixel-rpg",
    "src": "scenes/10-pixel-rpg",
    "style": "16-bit pixel RPG",
+   "styleSlug": "pixel-rpg",
    "frames": 115,
    "thumb": "scenes/10-pixel-rpg/thumb.jpg",
    "card": {
@@ -156,6 +166,7 @@
    "id": "11-ascii-crt",
    "src": "scenes/11-ascii-crt",
    "style": "ASCII / CRT terminal",
+   "styleSlug": "ascii-crt",
    "frames": 209,
    "thumb": "scenes/11-ascii-crt/thumb.jpg",
    "card": {
@@ -170,6 +181,7 @@
    "id": "12-dataviz",
    "src": "scenes/12-dataviz",
    "style": "Data storytelling",
+   "styleSlug": "dataviz",
    "frames": 226,
    "thumb": "scenes/12-dataviz/thumb.jpg",
    "card": {
@@ -184,6 +196,7 @@
    "id": "13-impasto",
    "src": "scenes/13-impasto",
    "style": "Impasto oil painting",
+   "styleSlug": "impasto",
    "frames": 384,
    "thumb": "scenes/13-impasto/thumb.jpg",
    "card": {
@@ -198,6 +211,7 @@
    "id": "14-finale",
    "src": "scenes/14-finale",
    "style": "Crayon + everything",
+   "styleSlug": "crayon-book",
    "frames": 168,
    "thumb": "scenes/14-finale/thumb.jpg",
    "card": {

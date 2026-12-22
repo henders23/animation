@@ -103,6 +103,7 @@ GAIN = {'splash': .55, 'whoosh': .4, 'thunder': .9, 'click': .35, 'chime': .35, 
 MUTED = {'chime', 'ding', 'blip', 'click', 'pop', 'thunder'}   # removed on request: no dings, no lightning crack
 n_ev = 0
 for s in TL['scenes']:
+    if not s.get('src'): continue   # a storyboard card with no drafted scene yet
     p = os.path.join(HERE, s['src'], 'events.json')
     if not os.path.exists(p): continue
     for e in json.load(open(p)).get('ev', []):

@@ -5,19 +5,7 @@ const $ = id => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 
-const PROJECT = new URLSearchParams(location.search).get('project') || 'dear-whoever';
-const BASE = `/${PROJECT}/`;
-let P;
-try {
-  const r = await fetch(BASE + 'project.json');
-  if (!r.ok) throw new Error(r.status);
-  P = await r.json();
-} catch (e) {
-  $('title').textContent = `Could not load project “${PROJECT}”`;
-  $('meta').textContent = `No readable project.json in /${PROJECT}/ (${e.message}).`;
-  throw e;
-}
-
+export function start(P, BASE) {
 const FPS = P.fps, [W, H] = P.size || [1920, 1080];
 let acc = 0;
 const SCENES = P.scenes.map((s, i) => ({ ...s, i, start: acc, end: (acc += s.frames) }));
@@ -30,15 +18,13 @@ const sceneAt = f => SCENES.find(s => f < s.end) || SCENES[SCENES.length - 1];
 const state = { frame: 0, playing: false, muted: false, sel: -1 };
 
 // ------------------------------------------------------------------ header
-document.title = `${P.title} · Animation editor`;
-$('title').textContent = P.title;
-$('meta').textContent = `${SCENES.length} scenes · ${clock(DUR)} · ${FPS} fps · ${W}×${H}`;
+
 
 // ------------------------------------------------------------------ stage: one live page per scene, current and neighbours kept loaded
 const stage = $('stage'), viewer = $('viewer'), veil = $('veil');
 const pages = new Map();   // scene index -> { el, last: frame last drawn, ms: cost of last draw }
 function ensure(i) {
-  if (i < 0 || i >= SCENES.length || pages.has(i)) return;
+  if (i < 0 || i >= SCENES.length || pages.has(i) || !SCENES[i].src) return;
   const s = SCENES[i], f = el('iframe');
   f.width = W; f.height = H; f.title = `Scene ${s.id}`; f.setAttribute('aria-hidden', 'true'); f.tabIndex = -1;
   f.src = BASE + s.src + '/index.html' + (s.q ? '?' + s.q : '');
@@ -58,6 +44,16 @@ let shown = -1;
 function draw() {
   const s = sceneAt(state.frame);
   ensure(s.i); ensure(s.i + 1); if (!state.playing) ensure(s.i - 1); prune(s.i);
+  const slate = $('slate');
+  if (!s.src) {   // a storyboard card with no drafted scene yet: show the card itself
+    if (shown !== s.i) {
+      for (const q of pages.values()) q.el.classList.remove('on');
+      slate.replaceChildren(el('div', 'k', `Scene ${String(s.i + 1).padStart(2, '0')} · not drafted yet`), el('div', 'st', s.style || ''), el('p', '', s.card?.action || 'No action written yet.'), ...(s.card?.captions || []).map(c => el('p', 'cap', c)));
+      slate.classList.add('on'); shown = s.i;
+    }
+    veil.classList.remove('on'); return true;
+  }
+  slate.classList.remove('on');
   const p = pages.get(s.i), win = p.el.contentWindow;
   let ready = false; try { ready = !!(win && win.READY && typeof win.render === 'function'); } catch { /* page still navigating */ }
   if (ready) {
@@ -84,8 +80,8 @@ function showCard(s) {
   if (s.card?.action) card.append(el('h3', '', 'Action'), el('p', '', s.card.action));
   if (s.card?.captions?.length) { const ul = el('ul'); for (const c of s.card.captions) ul.append(el('li', 'caption', c)); card.append(el('h3', '', 'Captions'), ul); }
   if (P.shared?.rules?.length) { const ul = el('ul'); for (const r of P.shared.rules) ul.append(el('li', '', r)); card.append(el('h3', '', 'Rules shared by every scene'), ul); }
-  const a = el('a', '', 'Open this scene on its own'); a.href = BASE + s.src + '/index.html' + (s.q ? '?' + s.q : ''); a.target = '_blank'; a.rel = 'noopener';
-  card.append(el('h3', '', 'Source'), el('p', 'dim', s.src + '/'), a);
+  if (s.src) { const a = el('a', '', 'Open this scene on its own'); a.href = BASE + s.src + '/index.html' + (s.q ? '?' + s.q : ''); a.target = '_blank'; a.rel = 'noopener'; card.append(el('h3', '', 'Source'), el('p', 'dim', s.src + '/'), a); }
+  else card.append(el('h3', '', 'Source'), el('p', 'dim', 'Not drafted yet. The preview shows the storyboard card.'));
   for (const n of laneScenes.children) n.classList.toggle('sel', +n.dataset.i === s.i);
 }
 
@@ -96,7 +92,8 @@ const lanes = $('lanes'), laneScenes = $('laneScenes'), playhead = $('playhead')
   for (let t = 0; t < DUR; t += step) { const i = el('i'); i.style.left = pct(t); const sp = el('span', '', clock(t)); sp.style.left = pct(t); ruler.append(i, sp); }
   for (const s of SCENES) {
     const d = el('div', 'scene'); d.dataset.i = s.i; d.style.left = pct(s.start / FPS); d.style.width = pct(s.frames / FPS);
-    if (s.thumb) d.style.backgroundImage = `url("${BASE + s.thumb}")`;
+    const th = s.thumb ? BASE + s.thumb : s.styleSlug ? `/editor/styles/img/${s.styleSlug}.jpg` : null;
+    if (th) d.style.backgroundImage = `url("${th}")`; if (!s.src) d.classList.add('undrafted');
     d.title = `${String(s.i + 1).padStart(2, '0')} · ${s.style || s.id}`;
     d.append(el('b', '', `${String(s.i + 1).padStart(2, '0')} ${s.style || s.id}`)); laneScenes.append(d);
   }
@@ -221,17 +218,20 @@ function tick() {
   if (lastUi !== state.frame) {
     lastUi = state.frame;
     $('tc').textContent = tc(state.frame); $('frameno').textContent = `frame ${state.frame + 1} / ${TOTAL}`;
-    playhead.style.left = (state.frame / (TOTAL - 1) * 100) + '%';
+    playhead.style.left = (state.frame / Math.max(1, TOTAL - 1) * 100) + '%';
     lanes.setAttribute('aria-valuenow', state.frame); lanes.setAttribute('aria-valuetext', `${tc(state.frame)}, scene ${s.i + 1}`);
     showCard(s);
   }
   const ms = pages.get(s.i)?.ms || 0;
-  if (ready && Math.abs(ms - shownMs) > 1 && status.textContent.indexOf('Loading') !== 0 && status.textContent.indexOf('Sound could') !== 0) {
+  if (!s.src && shownMs) { shownMs = 0; status.textContent = ''; }
+  if (ready && s.src && Math.abs(ms - shownMs) > 1 && status.textContent.indexOf('Loading') !== 0 && status.textContent.indexOf('Sound could') !== 0) {
     shownMs = ms;
     status.textContent = ms > 1000 / FPS * 1.2 ? `This scene draws at about ${Math.max(1, Math.round(1000 / ms))} fps in preview (${Math.round(ms)} ms a frame); sound stays in time.` : '';
   }
   if (buffers && status.textContent === 'Loading sound…') status.textContent = '';
   requestAnimationFrame(tick);
 }
+const f0 = parseInt(new URLSearchParams(location.search).get('frame'), 10); if (f0 > 0) state.frame = clamp(f0, 0, TOTAL - 1);
 fit(); ui(); tick();
 window.editor = { state, seek, play, pause, P, SCENES, pages };   // handy from the console and for tests
+}
