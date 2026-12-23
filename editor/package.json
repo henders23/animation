@@ -1,0 +1,8 @@
+{
+  "name": "animation-editor",
+  "private": true,
+  "type": "module",
+  "description": "Local animation editor: storyboard, AI drafts, timeline preview",
+  "scripts": { "start": "node server.mjs" },
+  "dependencies": { "@anthropic-ai/sdk": "^1.25.0" }
+}

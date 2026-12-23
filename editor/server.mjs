@@ -1,4 +1,4 @@
-// Animation editor, local server (no dependencies):  node editor/server.mjs [port]
+// Animation editor, local server:  node editor/server.mjs [port]   (run `npm install` in editor/ once, for AI drafts)
 // Serves this repository so the editor can run each project's scene pages live, and saves storyboard edits.
 //   GET  /                       the editor (?project=<folder>&view=storyboard|timeline)
 //   GET  /core/*                 the small helper library the scene pages import (vendored in editor/vendor/core)
@@ -6,7 +6,12 @@
 //   GET  /api/projects           the projects in this repository (folders that hold a project.json)
 //   POST /api/projects           create a project: { title, style: { slug, name } }
 //   PUT  /<project>/project.json save a project file (only an existing project's project.json can be written)
+//   POST /api/draft              ask Claude to write the scene for one card: { project, id, note?, problem? } (see draft.mjs)
+//   GET  /api/draft?project=     the drafts being written, finished or failed
+//   POST /api/draft/cancel       { project, id }      POST /api/draft/restore  { project, id, version }
+//   POST /api/thumb              save a card's picture: { project, id, data: "data:image/jpeg;base64,..." }
 // It listens on this computer only, and refuses writes that do not come from its own page.
+import * as draft from './draft.mjs';
 import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = Number(process.argv[2] || process.env.PORT || 4173);
@@ -14,7 +19,11 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; ch
   '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.mp4': 'video/mp4',
   '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf', '.otf': 'font/otf', '.txt': 'text/plain; charset=utf-8' };
 const RESERVED = new Set(['editor', 'core', 'api', 'node_modules']);
-const NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
+const NAME = /^[a-z0-9][a-z0-9-]{0,63}$/, ID = /^[A-Za-z0-9][A-Za-z0-9-]{0,63}$/;
+// Scene pages may only load what this server holds. This stops a page sending anything elsewhere; it is not a full sandbox.
+const SCENE_CSP = "default-src 'self' data: blob:; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' data: blob:; form-action 'none'; base-uri 'none'";
+// with ?check=1 a scene page reports its own errors, so the editor can show them and send them back for a fix
+const CHECK = `<script>window.__errors=[];addEventListener('error',e=>__errors.push(e.message+(e.lineno?' (line '+e.lineno+')':'')));addEventListener('unhandledrejection',e=>__errors.push(String(e.reason&&e.reason.message||e.reason)))</script>`;
 function resolve(urlPath) {
   let p = decodeURIComponent(urlPath);
   if (p === '/') p = '/editor/index.html';
@@ -66,6 +75,20 @@ http.createServer(async (req, res) => {
       fs.mkdirSync(path.join(ROOT, name)); writeJson(projectFile(name), p);
       return json(201, { name });
     }
+    if (req.method === 'POST' && url.pathname.startsWith('/api/draft')) {
+      try {
+        if (url.pathname === '/api/draft') return json(202, draft.start(body));
+        if (url.pathname === '/api/draft/cancel') return json(200, draft.cancel(body.project, body.id) || {});
+        if (url.pathname === '/api/draft/forget') { draft.forget(body.project, body.id); return json(200, {}); }
+        if (url.pathname === '/api/draft/restore') return json(200, draft.restore(body.project, body.id, body.version));
+      } catch (e) { return send(e.status || 500, e.message); }
+    }
+    if (req.method === 'POST' && url.pathname === '/api/thumb') {
+      const d = /^data:image\/jpeg;base64,([A-Za-z0-9+/=]{100,400000})$/.exec(body.data || '');
+      const dir = NAME.test(body.project || '') && ID.test(body.id || '') && !RESERVED.has(body.project) ? path.join(ROOT, body.project, 'scenes', body.id) : null;
+      if (!d || !dir || !fs.existsSync(path.join(dir, 'index.html'))) return send(400, 'bad request');
+      fs.writeFileSync(path.join(dir, 'thumb.jpg'), Buffer.from(d[1], 'base64')); return json(200, { thumb: `scenes/${body.id}/thumb.jpg` });
+    }
     const m = /^\/([^/]+)\/project\.json$/.exec(url.pathname);
     if (req.method === 'PUT' && m && NAME.test(m[1]) && !RESERVED.has(m[1]) && fs.existsSync(projectFile(m[1]))) {
       if (!validProject(body)) return send(400, 'not a valid project file');
@@ -75,12 +98,18 @@ http.createServer(async (req, res) => {
   }
   if (req.method !== 'GET' && req.method !== 'HEAD') return send(405, 'method not allowed');
   if (url.pathname === '/api/projects') return json(200, listProjects());
+  if (url.pathname === '/api/draft') return json(200, { model: draft.MODEL, jobs: draft.list(url.searchParams.get('project') || '') });
   let file; try { file = resolve(url.pathname); } catch { return send(400, 'bad request'); }
   if (!file) return send(403, 'forbidden');
   fs.stat(file, (err, st) => {
     if (!err && st.isDirectory()) { file = path.join(file, 'index.html'); try { st = fs.statSync(file); } catch { err = true; } }
     if (err || !st.isFile()) return send(404, 'not found');
-    res.writeHead(200, { 'content-type': TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream', 'content-length': st.size, 'cache-control': 'no-cache' });
+    const head = { 'content-type': TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream', 'content-length': st.size, 'cache-control': 'no-cache' };
+    if (/^\/[^/]+\/scenes\/.*\.html$/.test(url.pathname) || /\/scenes\/[^/]+\/$/.test(url.pathname)) {
+      head['content-security-policy'] = SCENE_CSP;
+      if (url.searchParams.has('check')) { const html = fs.readFileSync(file, 'utf8'), k = html.search(/<script|<link/i), out = Buffer.from(k < 0 ? CHECK + html : html.slice(0, k) + CHECK + html.slice(k)); head['content-length'] = out.length; res.writeHead(200, head); return res.end(req.method === 'HEAD' ? undefined : out); }
+    }
+    res.writeHead(200, head);
     if (req.method === 'HEAD') return res.end();
     fs.createReadStream(file).pipe(res);
   });
