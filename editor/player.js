@@ -1,6 +1,8 @@
-// Animation editor, step 1: a timeline player that runs a project's scene pages live.
+// Animation editor, timeline view: plays a project's scene pages live, and lets the director adjust a scene's
+// declared values with sliders or ask Claude to revise it.
 // A project is a folder with project.json (scenes, storyboard cards, audio placement). Each scene is a web
 // page that exposes window.DUR, window.render(t) and window.READY; the player calls render(t) as the playhead moves.
+import { check, sceneUrl } from '/editor/check.js';
 const $ = id => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
@@ -27,7 +29,7 @@ function ensure(i) {
   if (i < 0 || i >= SCENES.length || pages.has(i) || !SCENES[i].src) return;
   const s = SCENES[i], f = el('iframe');
   f.width = W; f.height = H; f.title = `Scene ${s.id}`; f.setAttribute('aria-hidden', 'true'); f.tabIndex = -1;
-  f.src = BASE + s.src + '/index.html' + (s.q ? '?' + s.q : '');
+  f.src = sceneUrl({ ...P.scenes[i], params: null }, BASE);   // the director's values are applied once the page is ready (see draw)
   f.style.transform = `scale(${stage.clientWidth / W})`;
   stage.append(f); pages.set(i, { el: f, last: -1, ms: 0 });
 }
@@ -57,6 +59,10 @@ function draw() {
   const p = pages.get(s.i), win = p.el.contentWindow;
   let ready = false; try { ready = !!(win && win.READY && typeof win.render === 'function'); } catch { /* page still navigating */ }
   if (ready) {
+    if (!p.defaults) {   // first sight of this page: note the values it came with, then lay the director's own on top
+      p.defaults = {}; const set = P.scenes[s.i].params || {};
+      for (const d of Array.isArray(win.PARAMS) ? win.PARAMS : []) { p.defaults[d.id] = d.value; if (d.id in set && typeof set[d.id] === typeof d.value) d.value = set[d.id]; }
+    }
     if (p.last !== state.frame) {
       const t0 = performance.now();
       try { win.render((state.frame - s.start) / FPS); } catch (e) { console.error(`scene ${s.id}`, e); }
@@ -71,18 +77,101 @@ function draw() {
 // ------------------------------------------------------------------ storyboard card
 const card = $('card');
 function showCard(s) {
-  if (state.sel === s.i) return; state.sel = s.i;
+  if (state.sel === s.i) return; state.sel = s.i; panelFor = -1;
   card.replaceChildren();
   card.append(el('div', 'num', `Scene ${String(s.i + 1).padStart(2, '0')} of ${SCENES.length}`), el('h2', '', s.style || s.id));
   const dl = el('dl');
   for (const [k, v] of [['Starts', tc(s.start)], ['Ends', tc(s.end)], ['Length', `${(s.frames / FPS).toFixed(2)} s · ${s.frames} frames`]]) dl.append(el('dt', '', k), el('dd', '', v));
   card.append(dl);
+  if (s.src) { const a = el('section', 'adjust'); a.id = 'adjust'; a.append(el('h3', '', 'Adjust'), el('p', 'dim', 'Loading the scene…')); card.append(a); }
+  if (P.scenes[s.i].draft) { const r = el('section', 'revise'); r.id = 'revise'; card.append(r); showRevise(); }
   if (s.card?.action) card.append(el('h3', '', 'Action'), el('p', '', s.card.action));
   if (s.card?.captions?.length) { const ul = el('ul'); for (const c of s.card.captions) ul.append(el('li', 'caption', c)); card.append(el('h3', '', 'Captions'), ul); }
   if (P.shared?.rules?.length) { const ul = el('ul'); for (const r of P.shared.rules) ul.append(el('li', '', r)); card.append(el('h3', '', 'Rules shared by every scene'), ul); }
-  if (s.src) { const a = el('a', '', 'Open this scene on its own'); a.href = BASE + s.src + '/index.html' + (s.q ? '?' + s.q : ''); a.target = '_blank'; a.rel = 'noopener'; card.append(el('h3', '', 'Source'), el('p', 'dim', s.src + '/'), a); }
+  if (s.src) { const a = el('a', '', 'Open this scene on its own'); a.href = sceneUrl(P.scenes[s.i], BASE); a.target = '_blank'; a.rel = 'noopener'; card.append(el('h3', '', 'Source'), el('p', 'dim', s.src + '/'), a); }
   else card.append(el('h3', '', 'Source'), el('p', 'dim', 'Not drafted yet. The preview shows the storyboard card.'));
   for (const n of laneScenes.children) n.classList.toggle('sel', +n.dataset.i === s.i);
+}
+
+// ------------------------------------------------------------------ adjust: the values a scene declares (window.PARAMS), as controls
+// Changes are drawn at once, and kept in project.json as scene.params, so they survive reloads and later revisions.
+const PROJECT = BASE.replace(/^\/|\/$/g, '');
+let saveTimer = 0, saving = Promise.resolve(), panelFor = -1;
+const put = () => saving = saving.then(async () => {
+  try { const r = await fetch(BASE + 'project.json', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(P) }); if (!r.ok) throw new Error(await r.text() || r.status); }
+  catch (e) { $('status').textContent = `Not saved: ${e.message}. Is the editor server running?`; }
+});
+const save = () => { clearTimeout(saveTimer); saveTimer = setTimeout(put, 400); };
+const post = async (url, body) => { const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }); if (!r.ok) throw new Error(await r.text() || r.status); return r.json(); };
+function showAdjust(s) {
+  const pg = pages.get(s.i), box = $('adjust'); if (panelFor === s.i || !pg?.defaults || !box) return; panelFor = s.i;
+  const raw = P.scenes[s.i], win = pg.el.contentWindow, list = (Array.isArray(win.PARAMS) ? win.PARAMS : []).filter(d => d && typeof d.id === 'string');
+  box.replaceChildren(el('h3', '', 'Adjust'));
+  if (!list.length) { box.append(el('p', 'dim', 'This scene has no adjustable values. Scenes drafted with AI declare theirs.')); return; }
+  const resets = [], all = el('button', 'btn small', 'Reset all'); all.type = 'button';
+  const mark = () => { const n = Object.keys(raw.params || {}).length; all.hidden = !n; if (!n) delete raw.params; };
+  for (const d of list) {
+    const row = el('div', 'param'), id = 'p-' + d.id, lab = el('label', '', d.label || d.id); lab.htmlFor = id;
+    const def = pg.defaults[d.id], reset = el('button', 'btn small', '↺'); reset.type = 'button'; reset.title = 'Back to the drafted value'; reset.setAttribute('aria-label', `Reset ${d.label || d.id}`);
+    const set = v => { d.value = v; raw.params ??= {}; if (v === def) delete raw.params[d.id]; else raw.params[d.id] = v; reset.hidden = v === def; pg.last = -1; mark(); save(); };
+    const inputs = el('div', 'pin'); let show;
+    if (typeof def === 'number') {
+      const num = el('input'); num.type = 'number'; num.id = id; num.step = d.step || 'any'; if (Number.isFinite(d.min)) num.min = d.min; if (Number.isFinite(d.max)) num.max = d.max;
+      let range = null;
+      if (Number.isFinite(d.min) && Number.isFinite(d.max)) { range = el('input'); range.type = 'range'; range.min = d.min; range.max = d.max; range.step = d.step || 'any'; range.setAttribute('aria-label', d.label || d.id); range.oninput = () => { num.value = range.value; set(+range.value); }; inputs.append(range); }
+      num.oninput = () => { const v = parseFloat(num.value); if (Number.isFinite(v)) { if (range) range.value = v; set(v); } };
+      show = v => { num.value = v; if (range) range.value = v; }; inputs.append(num);
+    } else {
+      const inp = el('input'); inp.id = id; inp.type = d.type === 'color' && /^#[0-9a-f]{6}$/i.test(def) ? 'color' : 'text'; inp.oninput = () => set(inp.value);
+      show = v => { inp.value = v; }; inputs.append(inp);
+    }
+    show(d.value); reset.hidden = d.value === def; reset.onclick = () => { show(def); set(def); };
+    resets.push(() => { show(def); d.value = def; reset.hidden = true; });
+    inputs.append(reset); row.append(lab, inputs); box.append(row);
+  }
+  all.onclick = () => { for (const r of resets) r(); delete raw.params; pg.last = -1; mark(); save(); };
+  mark(); box.append(all);
+}
+
+// ------------------------------------------------------------------ revise: a note to Claude about the scene on screen
+let job = null;   // { i, text, error } : one revision at a time from the timeline
+const clockOf = ms => { const x = Math.max(0, Math.round(ms / 1000)); return `${Math.floor(x / 60)}:${String(x % 60).padStart(2, '0')}`; };
+function showRevise() {
+  const box = $('revise'), i = state.sel; if (!box || !P.scenes[i]?.draft) return;
+  box.replaceChildren(el('h3', '', 'Revise with AI'));
+  if (job && !job.error) { const o = el('output', '', job.i === i ? job.text : `Scene ${job.i + 1} is being revised…`); o.setAttribute('role', 'status'); box.append(o);
+    if (job.i === i) { const c = el('button', 'btn small', 'Cancel'); c.type = 'button'; c.onclick = () => post('/api/draft/cancel', { project: PROJECT, id: P.scenes[i].id }).catch(() => {}); box.append(c); } return; }
+  if (job?.error && job.i === i) box.append(el('p', 'drafterr', job.error));
+  const note = el('input'); note.type = 'text'; note.maxLength = 1000; note.placeholder = 'e.g. hold the last pose a second longer'; note.setAttribute('aria-label', 'What should change in this scene?');
+  const go = el('button', 'btn primary', 'Revise'); go.type = 'button'; go.disabled = true;
+  note.oninput = () => { go.disabled = !note.value.trim(); }; note.onkeydown = e => { if (e.key === 'Enter' && note.value.trim()) go.click(); };
+  go.onclick = () => revise(i, { note: note.value.trim() });
+  const d = P.scenes[i].draft; box.append(note, go, el('p', 'dim small', `Draft ${d.version}${d.latest > d.version ? ' of ' + d.latest : ''}. Your adjustments above are kept. Earlier versions are on the Storyboard.`));
+}
+async function revise(i, extra, fixing = false) {
+  const raw = P.scenes[i], t0 = Date.now(), say = text => { job = { i, text }; showRevise(); };
+  try {
+    say('Sending the note to Claude…'); clearTimeout(saveTimer); await put();
+    await post('/api/draft', { project: PROJECT, id: raw.id, ...extra });
+    for (;;) {
+      await new Promise(ok => setTimeout(ok, 1500));
+      const j = (await (await fetch('/api/draft?project=' + encodeURIComponent(PROJECT))).json()).jobs.find(x => x.id === raw.id);
+      if (!j) throw new Error('The editor server lost track of this revision. Try again.');
+      if (j.status === 'writing') { const o = $('revise')?.querySelector('output'); job.text = `Claude is ${fixing ? 'fixing a problem in' : 'revising'} this scene… ${j.chars ? j.chars.toLocaleString() + ' characters, ' : 'thinking, '}${clockOf(Date.now() - t0)}`; if (o && state.sel === i) o.textContent = job.text; continue; }
+      post('/api/draft/forget', { project: PROJECT, id: raw.id }).catch(() => {});
+      if (j.status === 'error') throw new Error(j.error);
+      raw.draft = { ...raw.draft, version: j.version, latest: Math.max(...j.versions), model: j.model, at: new Date().toISOString().slice(0, 16) }; break;
+    }
+    say('Trying the new draft…');
+    const { problems, thumb } = await check(raw, BASE, FPS);
+    delete raw.draft.problem; if (problems.length) raw.draft.problem = problems.join('\n');
+    if (thumb) { try { raw.thumb = (await post('/api/thumb', { project: PROJECT, id: raw.id, data: thumb })).thumb; } catch { /* keep the old picture */ } }
+    await put();
+    pages.get(i)?.el.remove(); pages.delete(i); shown = -1; if (state.sel === i) { state.sel = -1; lastUi = -1; }   // load the new page
+    if (problems.length && !fixing) return revise(i, { problem: raw.draft.problem }, true);
+    job = problems.length ? { i, error: 'The new draft has a problem: ' + problems[0] + ' Step back a version on the Storyboard, or revise again.' } : null;
+  } catch (e) { job = { i, error: e.message }; }
+  showRevise();
 }
 
 // ------------------------------------------------------------------ timeline
@@ -192,7 +281,7 @@ $('prev').onclick = () => { const s = sceneAt(state.frame); seek(state.frame - s
 $('next').onclick = () => { const s = sceneAt(state.frame); seek(s.i + 1 < SCENES.length ? s.end : TOTAL - 1); };
 $('mute').onclick = () => { state.muted = !state.muted; if (master) master.gain.value = state.muted ? 0 : 1; ui(); };
 addEventListener('keydown', e => {
-  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.metaKey || e.ctrlKey || e.altKey || e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) return;
   const onButton = e.target instanceof HTMLButtonElement || e.target instanceof HTMLAnchorElement;
   const k = e.key;
   if (k === ' ' && !onButton) $('play').click();
@@ -222,6 +311,7 @@ function tick() {
     lanes.setAttribute('aria-valuenow', state.frame); lanes.setAttribute('aria-valuetext', `${tc(state.frame)}, scene ${s.i + 1}`);
     showCard(s);
   }
+  if (ready && s.src) showAdjust(s);
   const ms = pages.get(s.i)?.ms || 0;
   if (!s.src && shownMs) { shownMs = 0; status.textContent = ''; }
   if (ready && s.src && Math.abs(ms - shownMs) > 1 && status.textContent.indexOf('Loading') !== 0 && status.textContent.indexOf('Sound could') !== 0) {

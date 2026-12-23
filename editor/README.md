@@ -23,7 +23,7 @@ Then open http://localhost:4173/. Everything except drafting works without the s
 3. **Draft with AI** on a card, or **Draft all**. Claude gets the card, its style guide (`styles/guides/`), the shared rules and the rest of the storyboard, and writes the scene as one web page in `<project>/scenes/<card id>/index.html`. Three cards are written at a time; each takes a few minutes.
 4. When a draft arrives the editor runs it out of sight. If it fails to load, throws, or draws nothing, the problem is sent back once for a fix. Then the card shows a frame from the scene, and ▶ plays it in the card.
 5. **Revise** with a note ("make the boat smaller"), or **New take** to write it again from the card. Every version is kept in `scenes/<card id>/versions/`; ‹ and › switch between them.
-6. **Timeline** plays the whole film with its sound.
+6. **Timeline** plays the whole film with its sound. Beside the picture, **Adjust** shows the values the scene on screen declares (captions, timings, positions, colours) as text boxes, sliders and colour pickers. Changes are drawn at once and saved in `project.json` as that scene's `params`; ↺ puts a value back. **Revise with AI** sends a note about the scene on screen; your adjustments are kept across revisions.
 
 ## Scene pages
 

@@ -181,8 +181,9 @@ async function run(job, P, i, { note, problem }) {
   // the style guide goes first and is cached, so the other cards in the same style reuse it
   if (guide && fs.existsSync(guide)) content.push({ type: 'text', text: `# Style guide: ${s.style || s.styleSlug}\n\n` + fs.readFileSync(guide, 'utf8'), cache_control: { type: 'ephemeral' } });
   content.push({ type: 'text', text: cardText(P, i) });
+  const set = s.params && Object.keys(s.params).length ? '\n\nThe director has set these parameter values with the editor\'s controls, and they stay applied on top of your page, so this is what the director is looking at: ' + JSON.stringify(s.params) + '. Keep those ids.' : '';
   const current = (note || problem) && fs.existsSync(path.join(dir, 'index.html')) ? fs.readFileSync(path.join(dir, 'index.html'), 'utf8') : null;
-  if (current) content.push({ type: 'text', text: 'The current page:\n\n```html\n' + current + '\n```\n\n' + (problem ? 'When the editor ran this page it found a problem. Fix it:\n' + problem : "The director's note. Change the shot accordingly:\n" + note) });
+  if (current) content.push({ type: 'text', text: 'The current page:\n\n```html\n' + current + '\n```\n\n' + (problem ? 'When the editor ran this page it found a problem. Fix it:\n' + problem : "The director's note. Change the shot accordingly:\n" + note) + set });
   else if (note) content.push({ type: 'text', text: "The director's note for this draft:\n" + note });
 
   const messages = [{ role: 'user', content }];

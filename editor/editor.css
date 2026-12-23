@@ -144,3 +144,17 @@ textarea { resize: vertical; min-height: 34px; }
 .sbthumb iframe { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; pointer-events: none; background: #000; }
 .playbtn { position: absolute; left: 8px; bottom: 8px; width: 32px; height: 28px; padding: 0; background: rgba(0,0,0,.72); color: #fff; border-color: rgba(255,255,255,.3); }
 .probe { position: fixed; left: -4000px; top: 0; border: 0; visibility: hidden; }
+
+/* timeline: adjust and revise */
+.adjust .param { margin: 0 0 10px; }
+.adjust label { display: block; font-size: 12.5px; color: var(--dim); margin-bottom: 3px; }
+.pin { display: flex; gap: 6px; align-items: center; }
+.pin input { min-width: 0; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; height: 30px; padding: 0 8px; font: inherit; }
+.pin input[type=range] { flex: 1; padding: 0; border: 0; background: none; accent-color: var(--accent); }
+.pin input[type=number] { width: 84px; flex: none; font-variant-numeric: tabular-nums; }
+.pin input[type=text] { flex: 1; }
+.pin input[type=color] { width: 52px; padding: 2px; flex: none; }
+.btn.small { height: 28px; min-width: 28px; padding: 0 8px; font-size: 12.5px; }
+.revise { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.revise h3, .revise p, .revise output { flex: 1 1 100%; }
+.revise input { flex: 1; min-width: 0; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; height: 34px; padding: 0 8px; font: inherit; }
