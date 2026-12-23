@@ -56,6 +56,11 @@
     <span id="frameno" class="dim"></span>
     <span class="grow"></span>
     <span id="status" class="dim" role="status"></span>
+    <span id="exportStatus" class="dim" role="status"></span><a id="exportLink" class="btn linkbtn" hidden download></a>
+    <button id="addMusic" class="btn" title="Add a sound file to the music lane, at the playhead">Add music</button>
+    <button id="addVoice" class="btn" title="Add a sound file to the voice lane, at the playhead">Add voice</button>
+    <input id="soundFile" type="file" accept="audio/*,.wav,.mp3,.m4a,.ogg,.flac,.aac" hidden>
+    <button id="export" class="btn" title="Render the whole film to an MP4 file">Export video</button>
     <button id="mute" class="btn" aria-pressed="false" title="Mute (M)">Sound on</button>
   </section>
   <section class="timeline" id="timeline" aria-label="Timeline">

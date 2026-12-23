@@ -9,9 +9,12 @@
 //   POST /api/draft              ask Claude to write the scene for one card: { project, id, note?, problem? } (see draft.mjs)
 //   GET  /api/draft?project=     the drafts being written, finished or failed
 //   POST /api/draft/cancel       { project, id }      POST /api/draft/restore  { project, id, version }
+//   PUT  /<project>/audio/<file> add a sound file to a project (the body is the file)
+//   POST /api/export             render the film to <project>/out/<project>-export.mp4 (see export.mjs): { project }
+//   GET  /api/export?project=    how the export is going       POST /api/export/cancel  { project }
 //   POST /api/thumb              save a card's picture: { project, id, data: "data:image/jpeg;base64,..." }
 // It listens on this computer only, and refuses writes that do not come from its own page.
-import * as draft from './draft.mjs';
+import * as draft from './draft.mjs'; import * as exporter from './export.mjs';
 import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = Number(process.argv[2] || process.env.PORT || 4173);
@@ -62,8 +65,17 @@ http.createServer(async (req, res) => {
   const write = req.method === 'PUT' || req.method === 'POST';
   if (write) {
     // only this server's own page may write: local host name, same origin, JSON body
-    const host = (req.headers.host || '').replace(/:\d+$/, ''), origin = req.headers.origin;
-    if (!['localhost', '127.0.0.1'].includes(host) || (origin && origin !== `http://${req.headers.host}`) || !/^application\/json/.test(req.headers['content-type'] || '')) return send(403, 'forbidden');
+    const host = (req.headers.host || '').replace(/:\d+$/, ''), origin = req.headers.origin, type = req.headers['content-type'] || '';
+    if (!['localhost', '127.0.0.1'].includes(host) || (origin && origin !== `http://${req.headers.host}`)) return send(403, 'forbidden');
+    const au = /^\/([^/]+)\/audio\/([A-Za-z0-9][A-Za-z0-9._-]{0,80}\.(?:wav|mp3|m4a|ogg|flac|aac))$/.exec(url.pathname);
+    if (req.method === 'PUT' && au && NAME.test(au[1]) && !RESERVED.has(au[1]) && fs.existsSync(projectFile(au[1])) && /^(audio\/|application\/octet-stream)/.test(type)) {
+      const dir = path.join(ROOT, au[1], 'audio'), file = path.join(dir, au[2]), tmp = file + '.part'; fs.mkdirSync(dir, { recursive: true });
+      const w = fs.createWriteStream(tmp); let size = 0, bad = false;
+      req.on('data', c => { size += c.length; if (size > 4e8 && !bad) { bad = true; req.unpipe(w); w.destroy(); fs.rm(tmp, { force: true }, () => {}); send(413, 'that file is over 400 MB'); req.resume(); } });
+      req.pipe(w); w.on('finish', () => { if (bad) return; fs.renameSync(tmp, file); json(201, { src: `audio/${au[2]}`, bytes: size }); }); w.on('error', () => { if (!bad) send(500, 'could not save the file'); });
+      return;
+    }
+    if (!/^application\/json/.test(type)) return send(403, 'forbidden');
     let body; try { body = await readBody(req); } catch (e) { return send(400, e.message); }
     if (req.method === 'POST' && url.pathname === '/api/projects') {
       const title = String(body.title || '').trim().slice(0, 120); if (!title) return send(400, 'a title is needed');
@@ -83,6 +95,12 @@ http.createServer(async (req, res) => {
         if (url.pathname === '/api/draft/restore') return json(200, draft.restore(body.project, body.id, body.version));
       } catch (e) { return send(e.status || 500, e.message); }
     }
+    if (req.method === 'POST' && url.pathname.startsWith('/api/export')) {
+      try {
+        if (url.pathname === '/api/export') return json(202, exporter.start(body.project, `http://127.0.0.1:${PORT}`));
+        if (url.pathname === '/api/export/cancel') return json(200, exporter.cancel(body.project) || {});
+      } catch (e) { return send(e.status || 500, e.message); }
+    }
     if (req.method === 'POST' && url.pathname === '/api/thumb') {
       const d = /^data:image\/jpeg;base64,([A-Za-z0-9+/=]{100,400000})$/.exec(body.data || '');
       const dir = NAME.test(body.project || '') && ID.test(body.id || '') && !RESERVED.has(body.project) ? path.join(ROOT, body.project, 'scenes', body.id) : null;
@@ -98,6 +116,7 @@ http.createServer(async (req, res) => {
   }
   if (req.method !== 'GET' && req.method !== 'HEAD') return send(405, 'method not allowed');
   if (url.pathname === '/api/projects') return json(200, listProjects());
+  if (url.pathname === '/api/export') return json(200, exporter.get(url.searchParams.get('project') || '') || {});
   if (url.pathname === '/api/draft') return json(200, { model: draft.MODEL, jobs: draft.list(url.searchParams.get('project') || '') });
   let file; try { file = resolve(url.pathname); } catch { return send(400, 'bad request'); }
   if (!file) return send(403, 'forbidden');

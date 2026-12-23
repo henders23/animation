@@ -78,7 +78,7 @@ function draw() {
 const card = $('card');
 function showCard(s) {
   if (state.sel === s.i) return; state.sel = s.i; panelFor = -1;
-  card.replaceChildren();
+  card.replaceChildren(clipBox);
   card.append(el('div', 'num', `Scene ${String(s.i + 1).padStart(2, '0')} of ${SCENES.length}`), el('h2', '', s.style || s.id));
   const dl = el('dl');
   for (const [k, v] of [['Starts', tc(s.start)], ['Ends', tc(s.end)], ['Length', `${(s.frames / FPS).toFixed(2)} s · ${s.frames} frames`]]) dl.append(el('dt', '', k), el('dd', '', v));
@@ -186,9 +186,6 @@ const lanes = $('lanes'), laneScenes = $('laneScenes'), playhead = $('playhead')
     d.title = `${String(s.i + 1).padStart(2, '0')} · ${s.style || s.id}`;
     d.append(el('b', '', `${String(s.i + 1).padStart(2, '0')} ${s.style || s.id}`)); laneScenes.append(d);
   }
-  const clip = (lane, cls, label, at, len) => { const d = el('div', 'clip ' + cls, label); d.style.left = pct(at); d.style.width = pct(Math.min(len, DUR - at)); d.title = `${label} · ${clock(at)}`; $(lane).append(d); };
-  for (const m of P.audio?.music || []) clip('laneMusic', 'music', m.label || m.id, m.at, m.out - m.in);
-  for (const v of P.audio?.voices || []) for (const c of v.clips) clip('laneVoice', 'voice', v.label || v.id, c.at, c.out - c.in);
   const pts = P.audio?.sea?.points || [], svg = $('seaSvg');
   if (pts.length) {
     svg.setAttribute('viewBox', '0 0 1000 100');
@@ -198,27 +195,107 @@ const lanes = $('lanes'), laneScenes = $('laneScenes'), playhead = $('playhead')
   }
   lanes.setAttribute('aria-valuemax', TOTAL - 1);
 }
+
+// ------------------------------------------------------------------ sound clips: drag to move, select to trim and set the level
+// A clip is a stretch (in..out, seconds) of a sound file placed on the film at `at`. Music clips carry their own label, level and
+// fades; a voice (one file) can be cut into several clips that share its label and level.
+const A = P.audio ??= {}; A.music ??= []; A.voices ??= [];
+const clipBox = el('section', 'clipbox'); clipBox.hidden = true;
+let selClip = null;   // { kind: 'music' | 'voice', t: the timing object, o: the owner (label, src, gain) }
+const allClips = () => [...A.music.map(m => ({ kind: 'music', t: m, o: m })), ...A.voices.flatMap(v => (v.clips || []).map(c => ({ kind: 'voice', t: c, o: v })))];
+const soundChanged = () => { drawClips(); save(); if (state.playing) begin(); };
+function drawClips() {
+  $('laneMusic').replaceChildren(); $('laneVoice').replaceChildren();
+  for (const c of allClips()) {
+    const { t, o } = c, label = o.label || o.id || o.src, d = el('button', `clip ${c.kind}` + (selClip?.t === t ? ' sel' : ''), label); d.type = 'button';
+    d.style.left = pct(t.at); d.style.width = pct(Math.max(0, Math.min(t.out - t.in, DUR - t.at))); d.title = `${label} · starts ${clock(t.at)} · drag to move`;
+    d.setAttribute('aria-label', `${c.kind === 'music' ? 'Music' : 'Voice'} clip ${label}, starts at ${t.at.toFixed(2)} seconds. Arrow keys move it.`);
+    let drag = null;
+    d.addEventListener('pointerdown', e => { e.stopPropagation(); d.setPointerCapture(e.pointerId); drag = { x: e.clientX, at: t.at, moved: false }; });
+    d.addEventListener('pointermove', e => { if (!drag) return; const dx = e.clientX - drag.x; if (Math.abs(dx) < 3 && !drag.moved) return; drag.moved = true;
+      t.at = Math.round(clamp(drag.at + dx / lanes.clientWidth * DUR, 0, DUR - 1 / FPS) * FPS) / FPS; d.style.left = pct(t.at); });
+    d.addEventListener('pointerup', () => { const moved = drag?.moved; drag = null; selClip = c; if (moved) soundChanged(); else drawClips(); showClip(); });
+    d.addEventListener('keydown', e => { const step = (e.shiftKey ? 1 : 1 / FPS) * (e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0); if (!step) return; e.preventDefault(); e.stopPropagation();
+      t.at = clamp(Math.round((t.at + step) * FPS) / FPS, 0, DUR - 1 / FPS); selClip = c; soundChanged(); showClip(); $(c.kind === 'music' ? 'laneMusic' : 'laneVoice').querySelector('.sel')?.focus(); });
+    $(c.kind === 'music' ? 'laneMusic' : 'laneVoice').append(d);
+  }
+}
+function showClip() {
+  clipBox.replaceChildren(); clipBox.hidden = !selClip; if (!selClip) return;
+  const { kind, t, o } = selClip, full = buffers?.[o.src]?.duration;
+  clipBox.append(el('h3', '', kind === 'music' ? 'Music clip' : 'Voice clip'));
+  const field = (label, input) => { const l = el('label', 'param'); l.append(el('span', '', label), input); clipBox.append(l); return input; };
+  const num = (label, get, set, { min = 0, max, step = 0.01 } = {}) => { const i = el('input'); i.type = 'number'; i.min = min; if (max != null) i.max = max; i.step = step; i.value = +get().toFixed(3);
+    i.onchange = () => { const v = parseFloat(i.value); if (Number.isFinite(v)) set(clamp(v, min, max ?? Infinity)); i.value = +get().toFixed(3); soundChanged(); }; return field(label, i); };
+  const name = el('input'); name.type = 'text'; name.maxLength = 60; name.value = o.label || ''; name.oninput = () => { o.label = name.value; drawClips(); save(); }; field('Name', name);
+  num('Starts at (seconds into the film)', () => t.at, v => { t.at = v; }, { max: DUR });
+  num('Play the file from (seconds)', () => t.in, v => { t.in = Math.min(v, t.out - 0.05); }, { max: full });
+  num(`Play the file to (seconds${full ? ', it is ' + full.toFixed(1) + ' long' : ''})`, () => t.out, v => { t.out = Math.max(v, t.in + 0.05); }, { max: full });
+  const def = kind === 'music' ? 1 : 1.6, vol = el('input'); vol.type = 'range'; vol.min = 0; vol.max = 2.5; vol.step = 0.05; vol.value = o.gain ?? def;
+  const vl = field('Level' + (kind === 'voice' ? ' (all clips of this voice)' : ''), vol); vl.oninput = () => { o.gain = +vol.value; save(); }; vl.onchange = soundChanged;
+  if (kind === 'music') { o.fade ??= [0, 0]; num('Fade in (seconds)', () => o.fade[0], v => { o.fade[0] = v; }, { max: 30, step: 0.1 }); num('Fade out (seconds)', () => o.fade[1], v => { o.fade[1] = v; }, { max: 30, step: 0.1 }); }
+  const row = el('div', 'pin'), del = el('button', 'btn small', 'Delete clip'), done = el('button', 'btn small', 'Done'); del.type = done.type = 'button';
+  del.onclick = () => { if (kind === 'music') A.music.splice(A.music.indexOf(o), 1); else { o.clips.splice(o.clips.indexOf(t), 1); if (!o.clips.length) A.voices.splice(A.voices.indexOf(o), 1); } selClip = null; soundChanged(); showClip(); };
+  done.onclick = () => { selClip = null; drawClips(); showClip(); };
+  row.append(del, done); clipBox.append(row);
+}
+{ // add a sound file at the playhead
+  const pick = $('soundFile'); let lane = 'music';
+  $('addMusic').onclick = () => { lane = 'music'; pick.click(); }; $('addVoice').onclick = () => { lane = 'voice'; pick.click(); };
+  pick.onchange = async () => {
+    const file = pick.files[0]; pick.value = ''; if (!file) return;
+    const ext = (/\.(wav|mp3|m4a|ogg|flac|aac)$/i.exec(file.name) || [])[1];
+    if (!ext) { status.textContent = 'That is not a sound file the editor can use (wav, mp3, m4a, ogg, flac or aac).'; return; }
+    const name = (file.name.slice(0, -ext.length - 1).replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'sound') + '.' + ext.toLowerCase();
+    status.textContent = `Adding ${file.name}…`;
+    try {
+      const r = await fetch(`${BASE}audio/${name}`, { method: 'PUT', headers: { 'content-type': 'application/octet-stream' }, body: file }); if (!r.ok) throw new Error(await r.text() || r.status);
+      const { src } = await r.json(), at = Math.round(state.frame) / FPS, label = file.name.replace(/\.[^.]+$/, '').slice(0, 60);
+      fetching.delete(src); if (buffers) delete buffers[src];
+      if (lane === 'music') { A.music.push({ id: 'm-' + Date.now().toString(36), label, src, in: 0, out: 1, at, gain: 1, fade: [0.02, 0.5] }); selClip = { kind: 'music', t: A.music.at(-1), o: A.music.at(-1) }; }
+      else { A.voices.push({ id: 'v-' + Date.now().toString(36), label, src, gain: 1, clips: [{ in: 0, out: 1, at }] }); selClip = { kind: 'voice', t: A.voices.at(-1).clips[0], o: A.voices.at(-1) }; }
+      await loadAudio(); selClip.t.out = +buffers[src].duration.toFixed(3);
+      status.textContent = ''; soundChanged(); showClip();
+    } catch (e) { if (selClip && !buffers?.[selClip.o.src]) { if (lane === 'music') A.music.pop(); else A.voices.pop(); selClip = null; drawClips(); } status.textContent = `Could not add the sound: ${e.message}`; }
+  };
+}
+
+// ------------------------------------------------------------------ export: the server renders the film to an MP4
+{
+  const btn = $('export'), out = $('exportStatus'), link = $('exportLink'); let running = false;
+  const show = j => {
+    running = j.status === 'running'; btn.textContent = running ? 'Cancel export' : 'Export video';
+    if (running) { link.hidden = true; out.textContent = j.phase === 'picture' ? `Exporting: ${j.frames.toLocaleString()} of ${j.total.toLocaleString()} frames` : j.phase === 'sound' ? 'Exporting: mixing the sound…' : j.phase === 'joining' ? 'Exporting: joining picture and sound…' : 'Exporting: starting…'; }
+    else if (j.status === 'done') { out.textContent = ''; link.hidden = false; link.href = BASE + j.file + '?t=' + j.endedAt; link.download = j.file.split('/').pop(); link.textContent = `Download the film (${j.bytes < 1e6 ? Math.round(j.bytes / 1e3) + ' KB' : (j.bytes / 1e6).toFixed(0) + ' MB'})`; link.title = `${PROJECT}/${j.file}${j.sound ? '' : ' · no sound in this project'}`; }
+    else if (j.status === 'error') out.textContent = j.error === 'Cancelled.' ? 'Export cancelled.' : `Export failed: ${j.error}`;
+  };
+  const watch = async () => { for (;;) { let j; try { j = await (await fetch('/api/export?project=' + encodeURIComponent(PROJECT))).json(); } catch { return; } if (!j.status) return; show(j); if (j.status !== 'running') return; await new Promise(ok => setTimeout(ok, 1000)); } };
+  btn.onclick = async () => {
+    try { if (running) { await post('/api/export/cancel', { project: PROJECT }); return; } clearTimeout(saveTimer); await put(); show(await post('/api/export', { project: PROJECT })); watch(); }
+    catch (e) { out.textContent = `Export failed: ${e.message}`; }
+  };
+  watch();
+}
+
 function seekFromPointer(e) { const r = lanes.getBoundingClientRect(); seek(Math.round(clamp((e.clientX - r.left) / r.width, 0, 1) * (TOTAL - 1))); }
 lanes.addEventListener('pointerdown', e => { lanes.setPointerCapture(e.pointerId); seekFromPointer(e); });
 lanes.addEventListener('pointermove', e => { if (lanes.hasPointerCapture(e.pointerId)) seekFromPointer(e); });
 
 // ------------------------------------------------------------------ sound: the project's clips, scheduled against the playhead
-let ctx = null, master, musicBus, buffers = null, loading = null, live = [];
+let ctx = null, master, musicBus, buffers = null, live = [];
+const fetching = new Map();   // sound file -> promise of its decoded audio
 const srcList = () => [...new Set([...(P.audio?.music || []), ...(P.audio?.voices || [])].map(c => c.src))];
 function loadAudio() {
-  if (loading) return loading;
-  ctx = new AudioContext(); master = ctx.createGain(); master.gain.value = state.muted ? 0 : 1; master.connect(ctx.destination);
-  musicBus = ctx.createGain(); musicBus.connect(master);
-  loading = Promise.all(srcList().map(async src => { const r = await fetch(BASE + src); if (!r.ok) throw new Error(`${src}: ${r.status}`); return [src, await ctx.decodeAudioData(await r.arrayBuffer())]; }))
-    .then(list => { buffers = Object.fromEntries(list); });
-  return loading;
+  if (!ctx) { ctx = new AudioContext(); master = ctx.createGain(); master.gain.value = state.muted ? 0 : 1; master.connect(ctx.destination); musicBus = ctx.createGain(); musicBus.connect(master); }
+  const one = src => { if (!fetching.has(src)) fetching.set(src, (async () => { const r = await fetch(BASE + src); if (!r.ok) throw new Error(`${src}: ${r.status}`); (buffers ??= {})[src] = await ctx.decodeAudioData(await r.arrayBuffer()); })().catch(e => { fetching.delete(src); throw e; })); return fetching.get(src); };
+  return Promise.all(srcList().map(one)).then(() => { buffers ??= {}; });
 }
 const envAt = (pts, t) => { if (!pts.length) return 0; if (t <= pts[0][0]) return pts[0][1]; for (let i = 1; i < pts.length; i++) if (t <= pts[i][0]) { const [a, va] = pts[i - 1], [b, vb] = pts[i]; return va + (vb - va) * (t - a) / (b - a || 1); } return pts[pts.length - 1][1]; };
 function startAudio(t0) {
   stopAudio(); if (!buffers) return null;
   const c0 = ctx.currentTime + 0.06, when = t => c0 + (t - t0);
   const play = (buf, inS, outS, at, gain, fade, dest) => {
-    const len = outS - inS; if (at + len <= t0) return;
+    const len = outS - inS; if (!buf || at + len <= t0) return;
     const off = Math.max(0, t0 - at), n = ctx.createBufferSource(), g = ctx.createGain(), [fi, fo] = fade || [0, 0];
     n.buffer = buf; n.connect(g); g.connect(dest);
     const lvl = x => gain * Math.min(fi ? clamp(x / fi, 0, 1) ** 2 : 1, fo ? clamp((len - x) / fo, 0, 1) ** 2 : 1);   // x = seconds into the clip
@@ -262,7 +339,7 @@ async function play() {
   if (state.playing) return;
   if (state.frame >= TOTAL - 1) state.frame = 0;
   state.playing = true; ui(); const my = ++token;
-  if (!buffers && srcList().length) {
+  if (srcList().some(src => !buffers?.[src])) {
     status.textContent = 'Loading sound…';
     try { await loadAudio(); } catch (e) { console.error(e); status.textContent = 'Sound could not be loaded; playing silent.'; }
     if (my !== token || !state.playing) return;
@@ -322,6 +399,6 @@ function tick() {
   requestAnimationFrame(tick);
 }
 const f0 = parseInt(new URLSearchParams(location.search).get('frame'), 10); if (f0 > 0) state.frame = clamp(f0, 0, TOTAL - 1);
-fit(); ui(); tick();
+fit(); ui(); drawClips(); tick();
 window.editor = { state, seek, play, pause, P, SCENES, pages };   // handy from the console and for tests
 }
