@@ -43,14 +43,14 @@ for (const d of PARAMS) if (d.id in over) d.value = over[d.id];
 const P = id => PARAMS.find(d => d.id === id).value;
 window.PARAMS = PARAMS;
 
-Read values through P('id') inside render, so that when the editor changes a value and calls render again the picture changes. If a layer you built at load depends on a parameter, rebuild it inside render when that value has changed. Colours are #rrggbb. Labels are plain words a non-programmer understands.
+Read values through P('id') inside render, so that when the editor changes a value and calls render again the picture changes. If a layer you built at load depends on a parameter, rebuild it inside render when that value has changed. A cache keyed on parameter values is fine; it is not state, because the same t and the same values still give the same picture. Colours are #rrggbb. Labels are plain words a non-programmer understands.
 
 # The card
 
 - The action is what must be seen to happen, in order, within the length. Stage it so the eye knows where to look; give the main action room and time, with a clear beginning, a change, and a hold at the end.
-- Captions are on-screen lines. Draw each one inside the picture in the style's own type treatment, timed so it can be read (roughly 0.3 s per word, never under 1.5 s), at least 90 px from every edge, and not on top of the main action.
+- Captions are on-screen lines. Draw each one inside the picture in the style's own type treatment, timed so it can be read (roughly 0.3 s per word, never under 1.5 s), at least 90 px from every edge, and not on top of the main action. Where the style guide's caption timing differs, use the longer hold.
 - The shared rules apply to every shot of the film: recurring characters, colours, how shots join. Follow them over the style guide where they differ.
-- The neighbouring cards tell you what the audience sees just before and just after. Let the first and last half-second hand over cleanly: where a rule or the cards call for a match between shots, start or end on it.
+- The neighbouring cards tell you what the audience sees just before and just after. Let the first and last half-second hand over cleanly: where a rule or the cards call for a match between shots, start or end on it. The first shot of a film opens on a picture that already reads, not on an empty frame, and the last shot ends on a hold.
 
 # The style guide
 
