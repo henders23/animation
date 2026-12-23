@@ -319,7 +319,7 @@ function startAudio(t0) {
   if (pts.length) {
     const nb = ctx.createBuffer(2, ctx.sampleRate * 5, ctx.sampleRate);
     for (let ch = 0; ch < 2; ch++) { const d = nb.getChannelData(ch); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
-    const n = ctx.createBufferSource(), lp = ctx.createBiquadFilter(), hp = ctx.createBiquadFilter(), g = ctx.createGain(), K = 0.05;
+    const n = ctx.createBufferSource(), lp = ctx.createBiquadFilter(), hp = ctx.createBiquadFilter(), g = ctx.createGain(), K = 0.1;
     n.buffer = nb; n.loop = true; lp.type = 'lowpass'; lp.frequency.value = 2200; hp.type = 'highpass'; hp.frequency.value = 200;
     n.connect(hp); hp.connect(lp); lp.connect(g); g.connect(master);
     g.gain.setValueAtTime(envAt(pts, t0) * K, c0);

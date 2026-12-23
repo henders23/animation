@@ -57,7 +57,7 @@ async function renderScene(browser, job, P, i, origin, file) {
 
 // ------------------------------------------------------------------ sound: the same clips, fades, ducking and sea the timeline plays
 const n = x => (+x).toFixed(4);
-function mixArgs(P, dir, dur) {
+export function mixArgs(P, dir, dur) {
   const A = P.audio || {}, inputs = [], parts = [], music = [], rest = [], spans = [];
   const clip = (src, c, gain, fade, into) => {
     const file = path.join(dir, src); if (!fs.existsSync(file)) return;
@@ -73,20 +73,22 @@ function mixArgs(P, dir, dur) {
   if (music.length) {   // music dips under speech
     const duck = A.duck ?? 0.45, dip = spans.map(([a, b]) => `min(clip((t-${n(a)})/0.2\\,0\\,1)\\,clip((${n(b)}-t)/0.2\\,0\\,1))`);
     const level = dip.length ? `1-${n(1 - duck)}*${dip.reduce((x, y) => `max(${x}\\,${y})`)}` : '1';
-    parts.push(`${music.join('')}amix=inputs=${music.length}:normalize=0,volume='${level}':eval=frame[music]`); all.push('[music]');
+    parts.push(`anullsrc=r=48000:cl=stereo,atrim=end=${n(dur)},aformat=sample_fmts=fltp[mbed];[mbed]${music.join('')}amix=inputs=${music.length + 1}:normalize=0,volume='${level}':eval=frame[music]`); all.push('[music]');
   }
   const pts = A.sea?.points || [];
   if (pts.length) {   // filtered noise following the level curve, as in the preview
     let env = n(pts.at(-1)[1]);
     for (let k = pts.length - 1; k > 0; k--) { const [a, va] = pts[k - 1], [b, vb] = pts[k]; env = `if(lt(t\\,${n(b)})\\,${n(va)}+${n(vb - va)}*(t-${n(a)})/${n(b - a || 1)}\\,${env})`; }
     env = `if(lt(t\\,${n(pts[0][0])})\\,${n(pts[0][1])}\\,${env})`;
-    parts.push(`anoisesrc=color=white:sample_rate=48000:duration=${n(dur)}:seed=7,highpass=f=200,lowpass=f=2200,volume='0.05*(${env})':eval=frame,aformat=sample_fmts=fltp:channel_layouts=stereo[sea]`); all.push('[sea]');
+    parts.push(`anoisesrc=color=white:sample_rate=48000:duration=${n(dur)}:seed=7,highpass=f=200,lowpass=f=2200,volume='0.13*(${env})':eval=frame,aformat=sample_fmts=fltp:channel_layouts=stereo[sea]`); all.push('[sea]');
   }
   if (!all.length) return null;
-  parts.push(`${all.join('')}amix=inputs=${all.length}:normalize=0,apad,atrim=end=${n(dur)}[mix]`);
+  // a silent bed the length of the film goes in first: the mix takes its start from its first input, and a delayed clip there would shift everything
+  parts.push(`anullsrc=r=48000:cl=stereo,atrim=end=${n(dur)},aformat=sample_fmts=fltp[bed]`);
+  parts.push(`[bed]${all.join('')}amix=inputs=${all.length + 1}:normalize=0,apad,atrim=end=${n(dur)}[mix]`);
   return [...inputs, '-filter_complex', parts.join(';'), '-map', '[mix]'];
 }
-async function mixSound(job, P, dir, dur, out) {
+export async function mixSound(job, P, dir, dur, out) {
   const args = mixArgs(P, dir, dur); if (!args) return false;
   const raw = out.replace(/\.wav$/, '-raw.wav');
   await run('ffmpeg', ['-y', '-loglevel', 'error', ...args, '-c:a', 'pcm_s24le', '-ar', '48000', raw], job);
